@@ -24,6 +24,19 @@
  * Use a palette to downsample an input video stream.
  */
 
+#define OURO_X86 1
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include "libavutil/mem.h"
+#include "ouro/ouro_pglab.h"
+#include "ouro/ouro_pubayer.h"
+#include "ouro/ouro_pucell.h"
+#include "ouro/ouro_pudith.h"
+#include "ouro/ouro_pudown.h"
+#include "ouro/ouro_pufloyd.h"
+#include "ouro/ouro_pulook.h"
+#include "ouro/ouro_puwave.h"
+#endif
 #include "libavutil/bprint.h"
 #include "libavutil/file_open.h"
 #include "libavutil/internal.h"
@@ -107,6 +120,21 @@ typedef struct PaletteUseContext {
     char *dot_filename;
     int calc_mean_err;
     uint64_t total_mean_err;
+#ifdef OURO_LOOPS
+    uint32_t *ouro_tab;     /* for each opaque color what the loops know of it, 0: nothing yet */
+    uint32_t *ouro_known;   /* the colors that are in there */
+    int64_t ouro_nb_known;
+    int64_t ouro_nb_done;   /* pixels since the palette came: the big tables pay from some ten thousand on */
+    int64_t ouro_zero;      /* the color whose entry is 0 although it is known */
+    uint32_t *ouro_cell;    /* for each block of 4 x 4 x 4 colors which ones of the palette can be nearest: the place in ouro_few << 9 and how many, 0: not known yet */
+    uint32_t ouro_block[16 * 16 * 16]; /* the same for blocks of 16 x 16 x 16 */
+    uint8_t *ouro_few;
+    int ouro_nb_few, ouro_max_few;
+    int32_t ouro_node[4 * AVPALETTE_COUNT]; /* L, a and b of a color of the palette, and its place there */
+    int ouro_nb_node;
+    uint8_t *ouro_rows;
+    int ouro_width;
+#endif
 } PaletteUseContext;
 
 #define OFFSET(x) offsetof(PaletteUseContext, x)
@@ -457,6 +485,280 @@ static av_always_inline int set_frame(PaletteUseContext *s, AVFrame *out, AVFram
     return 0;
 }
 
+#ifdef OURO_LOOPS
+#define OURO_KNOWN (1 << 20)
+
+/* How many 16th of the difference go to the pixel on the right */
+static int ouro_part(const PaletteUseContext *s)
+{
+    return s->dither == DITHERING_SIERRA2_4A ? 8 : s->dither == DITHERING_FLOYD_STEINBERG ? 7 : 0;
+}
+
+/* What the loops have to know of a color whose bytes are ^ 128: its place in the palette, and what goes to the pixel on the right */
+static void ouro_ask(PaletteUseContext *s, uint32_t at)
+{
+    const uint32_t c = (at ^ 0x808080) | 0xff000000;
+    const struct color_info info = get_color_from_srgb(c);
+    const int id = colormap_nearest(s->map, &info, s->trans_thresh);
+    uint32_t entry = (uint32_t)(255 - id) << 24;
+
+    if (id != s->transparency_index)
+        for (int k = 0; k < 24; k += 8)
+            entry |= (((int)(c >> k & 255) - (int)(s->palette[id] >> k & 255)) * ouro_part(s) / 16 & 255) << k;
+    s->ouro_tab[at] = entry;
+    if (!entry)
+        s->ouro_zero = at;
+    s->ouro_known[FFMIN(s->ouro_nb_known, OURO_KNOWN - 1)] = at;
+    s->ouro_nb_known++;
+}
+
+static void ouro_nodes(PaletteUseContext *s, int at)
+{
+    const struct color_node *node = &s->map[at];
+    int32_t *n = &s->ouro_node[4 * s->ouro_nb_node++];
+
+    n[0] = node->c.lab[0];
+    n[1] = node->c.lab[1];
+    n[2] = node->c.lab[2];
+    n[3] = node->palette_id | (node->palette_id == s->transparency_index ? 0 : ouro_part(s)) << 8;
+    if (node->left_id != -1)
+        ouro_nodes(s, node->left_id);
+    if (node->right_id != -1)
+        ouro_nodes(s, node->right_id);
+}
+
+/* Which colors of the palette can be the nearest one in the block of size ^ 3 colors that begins at c. No color of a block lies
+ * further than 1, 98 and 11 outside of what its corners span in OkLab: all blocks were asked. */
+static uint32_t ouro_find_few(PaletteUseContext *s, uint32_t c, int size, const uint8_t *from, int n)
+{
+    const uint16_t *linear, *roots;
+    const int first = s->ouro_nb_few;
+    uint32_t corner[8];
+    int64_t lab[8], box[6] = { INT32_MAX, INT32_MAX, INT32_MAX, INT32_MIN, INT32_MIN, INT32_MIN }, many = 0, near[AVPALETTE_COUNT];
+
+    ff_ouro_oklab_tables(&linear, &roots);
+    for (int i = 0; i < 8; i++)
+        corner[i] = c + (size - 1) * ((i & 1) | (i & 2) << 7 | (i & 4) << 14);
+    ouro_pglab(corner, 8, linear, 256, roots, 65537, lab, 8);
+    for (int i = 0; i < 8; i++) {
+        const int64_t v[3] = { lab[i] >> 34, (lab[i] >> 17 & 0x1ffff) - 32768, (lab[i] & 0x1ffff) - 32768 };
+        for (int k = 0; k < 3; k++) {
+            box[k]     = FFMIN(box[k],     v[k]);
+            box[k + 3] = FFMAX(box[k + 3], v[k]);
+        }
+    }
+    for (int k = 0; k < 3; k++) {
+        static const uint8_t more[3] = { 2, 100, 12 };
+        box[k]     -= more[k];
+        box[k + 3] += more[k];
+    }
+    ouro_pucell(from, n, s->ouro_node, 4 * AVPALETTE_COUNT, box, 6, s->ouro_few + first, n, &many, 1, near, n);
+    s->ouro_nb_few += many;
+    return (uint32_t)first << 9 | many;
+}
+
+/* 0: no memory */
+static int ouro_ask_block(PaletteUseContext *s, uint32_t at)
+{
+    const uint32_t c = at ^ 0x808080;
+    uint32_t *const block = &s->ouro_block[(c >> 4 & 15) | (c >> 8 & 0xf0) | (c >> 12 & 0xf00)];
+
+    if (s->ouro_nb_few + 3 * AVPALETTE_COUNT > s->ouro_max_few) {
+        const int size = FFMAX(1 << 16, 2 * s->ouro_max_few);
+        uint8_t *few = size > 1 << 23 ? NULL : av_realloc(s->ouro_few, size);
+        if (!few)
+            return 0;
+        s->ouro_few = few;
+        s->ouro_max_few = size;
+    }
+    if (!s->ouro_nb_few) {
+        s->ouro_nb_node = 0;
+        ouro_nodes(s, 0);
+        for (int i = 0; i < s->ouro_nb_node; i++)
+            s->ouro_few[i] = i;
+        s->ouro_nb_few = s->ouro_nb_node;
+    }
+    if (!*block)
+        *block = ouro_find_few(s, c & 0xf0f0f0, 16, s->ouro_few, s->ouro_nb_node);
+    s->ouro_cell[(at >> 2 & 63) | (at >> 4 & 4032) | (at >> 6 & 258048)] = ouro_find_few(s, c & 0xfcfcfc, 4, s->ouro_few + (*block >> 9), *block & 511);
+    return 1;
+}
+
+static void ouro_forget(PaletteUseContext *s)
+{
+    if (s->ouro_nb_known >= OURO_KNOWN)
+        memset(s->ouro_tab, 0, (1 << 24) * sizeof(*s->ouro_tab));
+    else
+        for (int i = 0; i < s->ouro_nb_known; i++)
+            s->ouro_tab[s->ouro_known[i]] = 0;
+    memset(s->ouro_cell, 0, (1 << 18) * sizeof(*s->ouro_cell));
+    memset(s->ouro_block, 0, sizeof(s->ouro_block));
+    s->ouro_nb_known = 0;
+    s->ouro_nb_few = 0;
+    s->ouro_zero = -1;
+}
+
+/* The entry of a color that no loop could give */
+static void ouro_ask_any(PaletteUseContext *s, uint32_t c)
+{
+    if (s->ouro_cell[(c >> 2 & 63) | (c >> 4 & 4032) | (c >> 6 & 258048)] || !ouro_ask_block(s, c))
+        ouro_ask(s, c);
+}
+
+/* sierra2_4a: pixels from x to end of a row, whose left neighbors and all above are done. above, here: what each pixel left, one place further */
+static void ouro_pixels(PaletteUseContext *s, const uint32_t *src, uint8_t *dst, const uint32_t *above, uint32_t *here, int x, int end)
+{
+    for (; x < end; x++) {
+        uint32_t c = 0;
+        for (int k = 0; k < 24; k += 8) {
+            int v = av_clip_uint8((src[x] >> k & 255) + (int8_t)(above[x + 1] >> k) / 2);
+            v = av_clip_uint8(v + (int8_t)(above[x + 2] >> k) / 2);
+            c |= av_clip_uint8(v + (int8_t)(here[x] >> k)) << k;
+        }
+        c ^= 0x808080;
+        while (!s->ouro_tab[c] && c != s->ouro_zero)
+            ouro_ask_any(s, c);
+        here[x + 1] = s->ouro_tab[c];
+        dst[x] = 255 - (here[x + 1] >> 24);
+    }
+}
+
+/* sierra2_4a: four rows at once. left: what the four rows and the one above them left */
+static void ouro_four_rows(PaletteUseContext *s, const uint32_t *src, ptrdiff_t side, uint8_t *dst, ptrdiff_t wide, uint32_t *left, int w)
+{
+    const uint16_t *linear, *roots;
+    const ptrdiff_t len = w + 2;
+    int64_t more[7] = { 6, w, 0, 0, side, wide, len };
+
+    ff_ouro_oklab_tables(&linear, &roots);
+    for (int r = 0; r < 4; r++)
+        ouro_pixels(s, src + r * side, dst + r * wide, left + r * len, left + (r + 1) * len, 0, 6 - 2 * r);
+    for (;;) {
+        more[2] = s->ouro_zero;
+        more[3] = s->ouro_nb_known;
+        ouro_puwave(src, 3 * side + w, more, 7, s->ouro_tab, 1 << 24, dst, 3 * wide + w, left, 5 * len, s->ouro_cell, 1 << 18, s->ouro_few, s->ouro_nb_few,
+                    s->ouro_node, 4 * AVPALETTE_COUNT, s->palette, AVPALETTE_COUNT, linear, 256, roots, 65537, s->ouro_known, OURO_KNOWN);
+        s->ouro_nb_known = more[3];
+        if (more[0] >= w)
+            break;
+        for (int r = 0; r < 4; r++)
+            ouro_pixels(s, src + r * side, dst + r * wide, left + r * len, left + (r + 1) * len, more[0] - 2 * r, more[0] - 2 * r + 1);
+        more[0]++;
+    }
+    for (int r = 1; r < 4; r++)
+        ouro_pixels(s, src + r * side, dst + r * wide, left + r * len, left + (r + 1) * len, w - 2 * r, w);
+}
+
+/* Rows of opaque pixels. 0: FFmpeg's own lines have to do it */
+static int ouro_set_frame(PaletteUseContext *s, AVFrame *out, const AVFrame *in, int x_start, int y_start, int w, int h)
+{
+    const int dither = s->dither;
+    const uint16_t *linear, *roots;
+    uint32_t opaque = 0xff000000, *row, *left, *asked, *got;
+    int y;
+
+    s->ouro_nb_done += (int64_t)w * h;
+    if (s->ouro_nb_done < 40000)
+        return 0;
+    if (dither != DITHERING_NONE && dither != DITHERING_BAYER && dither != DITHERING_FLOYD_STEINBERG && dither != DITHERING_SIERRA2_4A)
+        return 0;
+    for (y = y_start; y < y_start + h; y++) {
+        const uint32_t *p = (const uint32_t *)(in->data[0] + y * in->linesize[0]);
+        for (int x = x_start; x < x_start + w; x++)
+            opaque &= p[x];
+    }
+    if (opaque != 0xff000000)
+        return 0;
+    if (!s->ouro_tab) {
+        s->ouro_tab   = av_calloc(1 << 24, sizeof(*s->ouro_tab));
+        s->ouro_known = av_malloc_array(OURO_KNOWN, sizeof(*s->ouro_known));
+        s->ouro_cell  = av_calloc(1 << 18, sizeof(*s->ouro_cell));
+        s->ouro_zero  = -1;
+        if (!s->ouro_tab || !s->ouro_known || !s->ouro_cell) {
+            av_freep(&s->ouro_tab);
+            av_freep(&s->ouro_known);
+            av_freep(&s->ouro_cell);
+            return 0;
+        }
+    }
+    if (s->ouro_width < w) {
+        av_freep(&s->ouro_rows);
+        s->ouro_width = 0;
+        s->ouro_rows = av_malloc_array(w + 16, 5 * 4);
+        if (!s->ouro_rows)
+            return 0;
+        s->ouro_width = w;
+    }
+    ff_ouro_oklab_tables(&linear, &roots);
+    row   = (uint32_t *)s->ouro_rows;
+    left  = row   + w + 16; /* what goes on to the right, one place further */
+    asked = left  + w + 16; /* one place further too */
+    got   = asked + w + 16;
+    memset(row, 0, 5 * (size_t)(w + 16) * 4);
+    y = y_start;
+    if (dither == DITHERING_SIERRA2_4A && w >= 8 && in->linesize[0] > 0 && out->linesize[0] > 0 && !(in->linesize[0] & 3)) {
+        for (; y + 4 <= y_start + h; y += 4) {
+            ouro_four_rows(s, (const uint32_t *)(in->data[0] + y * in->linesize[0]) + x_start, in->linesize[0] / 4,
+                           out->data[0] + y * out->linesize[0] + x_start, out->linesize[0], row, w);
+            memcpy(row, row + 4 * (w + 2), (w + 2) * 4);
+        }
+        memcpy(left, row, (w + 2) * 4);
+    }
+    for (; y < y_start + h; y++) {
+        const uint8_t *src = in->data[0] + y * in->linesize[0] + 4 * x_start;
+        uint8_t *dst = out->data[0] + y * out->linesize[0] + x_start;
+        int64_t at[3] = { 0, s->ouro_zero };
+
+        if (dither == DITHERING_FLOYD_STEINBERG) {
+            ouro_pufloyd(src, 4 * w, (uint8_t *)asked, 4 * w + 8, (uint8_t *)got, 4 * w + 8, (uint8_t *)row, 4 * w);
+        } else if (dither == DITHERING_SIERRA2_4A) {
+            ouro_pudown(src, 4 * w, (uint8_t *)left, 4 * w + 8, (uint8_t *)row, 4 * w);
+        } else {
+            uint8_t *d = (uint8_t *)asked;
+            for (int x = 0; dither == DITHERING_BAYER && x < w; x++)
+                asked[x] = (s->ordered_dither[(y & 7) << 3 | ((x_start + x) & 7)] & 255) * 0x010101;
+            ouro_pubayer(src, 4 * w, d, 4 * w, (uint8_t *)row, 4 * w);
+        }
+        for (;;) {
+            uint32_t c;
+            at[1] = s->ouro_zero;
+            at[2] = s->ouro_nb_known;
+            if (dither == DITHERING_NONE || dither == DITHERING_BAYER)
+                ouro_pulook(row, w, s->ouro_tab, 1 << 24, at, 3, dst, w, s->ouro_cell, 1 << 18, s->ouro_few, s->ouro_nb_few,
+                            s->ouro_node, 4 * AVPALETTE_COUNT, s->palette, AVPALETTE_COUNT, linear, 256, roots, 65537, s->ouro_known, OURO_KNOWN);
+            else
+                ouro_pudith(row, w, s->ouro_tab, 1 << 24, at, 3, dst, w, left, w + 1, s->ouro_cell, 1 << 18, s->ouro_few, s->ouro_nb_few,
+                            s->ouro_node, 4 * AVPALETTE_COUNT, s->palette, AVPALETTE_COUNT, linear, 256, roots, 65537, s->ouro_known, OURO_KNOWN);
+            s->ouro_nb_known = at[2];
+            if (at[0] >= w)
+                break;
+            c = row[at[0]] & 0xffffff;
+            if (dither == DITHERING_FLOYD_STEINBERG || dither == DITHERING_SIERRA2_4A) {
+                const uint32_t e = left[at[0]];
+                c = 0;
+                for (int k = 0; k < 24; k += 8)
+                    c |= (av_clip_int8((int8_t)(row[at[0]] >> k) + (int8_t)(e >> k)) & 255) << k;
+            }
+            ouro_ask_any(s, c);
+        }
+        left[w + 1] = 0;
+        if (dither == DITHERING_FLOYD_STEINBERG && y + 1 < y_start + h) {
+            for (int x = 0; x < w; x++) {
+                const uint32_t e = left[x];
+                uint32_t c = 0;
+                for (int k = 0; k < 24; k += 8)
+                    c |= ((av_clip_int8((int8_t)(row[x] >> k) + (int8_t)(e >> k)) + 128) & 255) << k;
+                asked[x + 1] = c;
+                got[x + 1] = dst[x] == s->transparency_index ? c : s->palette[dst[x]] & 0xffffff;
+            }
+        }
+        if (dither == DITHERING_SIERRA2_4A)
+            left[w + 1] = 0;
+    }
+    return 1;
+}
+#endif
+
 #define INDENT 4
 static void disp_node(AVBPrint *buf,
                       const struct color_node *map,
@@ -795,6 +1097,11 @@ static int apply_palette(AVFilterLink *inlink, AVFrame *in, AVFrame **outf)
     ff_dlog(ctx, "%dx%d rect: (%d;%d) -> (%d,%d) [area:%dx%d]\n",
             w, h, x, y, x+w, y+h, in->width, in->height);
 
+#ifdef OURO_LOOPS
+    if (ouro_set_frame(s, out, in, x, y, w, h))
+        ret = 0;
+    else
+#endif
     ret = s->set_frame(s, out, in, x, y, w, h);
     if (ret < 0) {
         av_frame_free(&out);
@@ -857,6 +1164,11 @@ static void load_palette(PaletteUseContext *s, const AVFrame *palette_frame)
         for (i = 0; i < CACHE_SIZE; i++)
             av_freep(&s->cache[i].entries);
         memset(s->cache, 0, sizeof(s->cache));
+#ifdef OURO_LOOPS
+        if (s->ouro_tab)
+            ouro_forget(s);
+        s->ouro_nb_done = 0;
+#endif
     }
 
     i = 0;
@@ -974,6 +1286,13 @@ static av_cold void uninit(AVFilterContext *ctx)
     ff_framesync_uninit(&s->fs);
     for (int i = 0; i < CACHE_SIZE; i++)
         av_freep(&s->cache[i].entries);
+#ifdef OURO_LOOPS
+    av_freep(&s->ouro_tab);
+    av_freep(&s->ouro_known);
+    av_freep(&s->ouro_cell);
+    av_freep(&s->ouro_few);
+    av_freep(&s->ouro_rows);
+#endif
     av_frame_free(&s->last_in);
     av_frame_free(&s->last_out);
 }

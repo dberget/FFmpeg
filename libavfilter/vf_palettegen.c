@@ -24,6 +24,14 @@
  * Generate one palette for a whole video stream.
  */
 
+#define OURO_X86 1
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include "libavutil/mem.h"
+#include "ouro/ouro_pgcut.h"
+#include "ouro/ouro_pghist.h"
+#include "ouro/ouro_pglab.h"
+#endif
 #include "libavutil/avassert.h"
 #include "libavutil/internal.h"
 #include "libavutil/mem.h"
@@ -83,6 +91,14 @@ typedef struct PaletteGenContext {
     int nb_boxes;                           // number of boxes (increase will segmenting them)
     int palette_pushed;                     // if the palette frame is pushed into the outlink or not
     uint8_t transparency_color[4];          // background color for transparency
+#ifdef OURO_LOOPS
+    uint32_t *often;                        // how often each opaque color was there
+    uint32_t *seen;                         // those colors, in the order in which they came
+    int64_t *before;                        // what was taken out of often before it was full, by the place in seen
+    int64_t nb_seen;
+    uint64_t room;                          // so many more pixels go into often
+    int by_node;                            // set once there was something that is not opaque: the histogram counts
+#endif
 } PaletteGenContext;
 
 #define OFFSET(x) offsetof(PaletteGenContext, x)
@@ -312,6 +328,123 @@ static double set_colorquant_ratio_meta(AVFrame *out, int nb_out, int nb_in)
     return ratio;
 }
 
+#ifdef OURO_LOOPS
+static int color_inc(struct hist_node *hist, uint32_t color);
+
+/* Cut the colors into boxes. Which color goes into which box hangs on their order alone, and no two opaque ones have the same place in OkLab. */
+static int cut_boxes(PaletteGenContext *s)
+{
+    const int64_t n = s->nb_seen, most = s->max_colors - s->reserve_transparent;
+    int64_t *room = av_malloc_array(n + 1024, 4 * sizeof(*room)), *key = room, *count = room + n, *work = room + 4 * n;
+    const uint16_t *linear, *roots;
+    int64_t box[769];
+
+    if (!room)
+        return 0;
+    ff_ouro_oklab_tables(&linear, &roots);
+    ouro_pglab(s->seen, n, linear, 256, roots, 65537, key, n);
+    for (int64_t i = 0; i < n; i++)
+        count[i] = s->often[s->seen[i] & 0xffffff] + (s->before ? s->before[i] : 0);
+    ouro_pgcut(key, n, count, n, &most, 1, room + 2 * n, n, room + 3 * n, n, box, 769, work, 1024, work + 1024, 256, work + 1280, 256,
+               work + 1536, 256, work + 1792, 256, work + 2048, 2048);
+    s->nb_boxes = box[768];
+    for (int i = 0; i < s->nb_boxes; i++)
+        s->boxes[i].avg = (struct Lab) { box[3 * i], box[3 * i + 1], box[3 * i + 2] };
+    av_free(room);
+    return 1;
+}
+
+static void forget_colors(PaletteGenContext *s)
+{
+    for (int64_t i = 0; i < s->nb_seen; i++)
+        s->often[s->seen[i] & 0xffffff] = 0;
+    s->nb_seen = 0;
+    s->room = UINT32_MAX;
+    av_freep(&s->before);
+}
+
+/* All that was counted goes into the histogram, in the order in which it would have come there */
+static int to_histogram(PaletteGenContext *s)
+{
+    s->by_node = 1;
+    for (int64_t i = 0; i < s->nb_seen; i++) {
+        const uint32_t color = s->seen[i];
+        struct hist_node *node = &s->histogram[ff_lowbias32(color) & (HIST_SIZE - 1)];
+        const int ret = color_inc(s->histogram, color);
+        if (ret < 0)
+            return ret;
+        node->entries[node->nb_entries - 1].count = s->often[color & 0xffffff] + (s->before ? s->before[i] : 0);
+    }
+    s->nb_refs = s->nb_seen;
+    if (s->often)
+        forget_colors(s);
+    return 0;
+}
+
+/* Count the pixels of f, or those that are not as in the frame after it. 1: done, 0: FFmpeg's own way from now on */
+static int count_colors(PaletteGenContext *s, const AVFrame *f, const AVFrame *next)
+{
+    const int w = f->width, h = f->height;
+    uint32_t *row = NULL;
+    uint32_t opaque = 0xff000000;
+
+    /* the big table pays from some ten thousand pixels on */
+    if (s->stats_mode == STATS_MODE_SINGLE_FRAMES && (int64_t)w * h < 40000)
+        s->by_node = 1;
+    if (s->by_node)
+        return 0;
+    if (!s->often) {
+        s->often = av_calloc(1 << 24, sizeof(*s->often));
+        s->seen  = av_malloc_array((1 << 24) + 1, sizeof(*s->seen));
+        s->room  = UINT32_MAX;
+        if (!s->often || !s->seen)
+            return to_histogram(s);
+    }
+    for (int y = 0; y < h; y++) {
+        const uint32_t *p = (const uint32_t *)(f->data[0] + y * f->linesize[0]);
+        for (int x = 0; x < w; x++)
+            opaque &= p[x];
+    }
+    if (opaque != 0xff000000 || (next && !(row = av_malloc_array(w, sizeof(*row)))))
+        return to_histogram(s);
+    if (s->room < (uint64_t)w * h) {
+        /* one of each color stays, so that it is not taken for a new one */
+        int64_t *before = av_calloc(1 << 24, sizeof(*before));
+        if (!before) {
+            av_free(row);
+            return to_histogram(s);
+        }
+        for (int64_t i = 0; i < s->nb_seen; i++) {
+            uint32_t *const o = &s->often[s->seen[i] & 0xffffff];
+            before[i] = *o - 1 + (s->before ? s->before[i] : 0);
+            *o = 1;
+        }
+        av_free(s->before);
+        s->before = before;
+        s->room = UINT32_MAX - (1 << 24);
+    }
+    s->room -= (uint64_t)w * h;
+    for (int y = 0; y < h; y++) {
+        const uint32_t *p = (const uint32_t *)(f->data[0] + y * f->linesize[0]);
+        int64_t n = w;
+        if (next) {
+            const uint32_t *q = (const uint32_t *)(next->data[0] + y * next->linesize[0]);
+            n = 0;
+            for (int x = 0; x < w; x++) {
+                row[n] = p[x];
+                n += p[x] != q[x];
+            }
+            p = row;
+        }
+        if (n)
+            ouro_pghist(p, n, s->often, 1 << 24, s->seen, (1 << 24) + 1, &s->nb_seen, 1);
+    }
+    av_free(row);
+    s->nb_refs = s->nb_seen;
+    return 1;
+}
+#endif
+
 /**
  * Main function implementing the Median Cut Algorithm defined by Paul Heckbert
  * in Color Image Quantization for Frame Buffer Display (1982)
@@ -325,6 +458,17 @@ static AVFrame *get_palette_frame(AVFilterContext *ctx)
     int box_id = 0;
     struct range_box *box;
 
+#ifdef OURO_LOOPS
+    if (!s->by_node && s->nb_seen > 0 && cut_boxes(s)) {
+        out = ff_get_video_buffer(outlink, outlink->w, outlink->h);
+        if (!out)
+            return NULL;
+        out->pts = 0;
+        goto have_boxes;
+    }
+    if (!s->by_node && to_histogram(s) < 0)
+        return NULL;
+#endif
     /* reference only the used colors from histogram */
     s->refs = load_color_refs(s->histogram, s->nb_refs);
     if (!s->refs) {
@@ -377,6 +521,9 @@ static AVFrame *get_palette_frame(AVFilterContext *ctx)
         box = box_id >= 0 ? &s->boxes[box_id] : NULL;
     }
 
+#ifdef OURO_LOOPS
+have_boxes:
+#endif
     ratio = set_colorquant_ratio_meta(out, s->nb_boxes, s->nb_refs);
     av_log(ctx, AV_LOG_INFO, "%d%s colors generated out of %d colors; ratio=%f\n",
            s->nb_boxes, s->reserve_transparent ? "(+1)" : "", s->nb_refs, ratio);
@@ -474,10 +621,21 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
     if (in->color_trc != AVCOL_TRC_UNSPECIFIED && in->color_trc != AVCOL_TRC_IEC61966_2_1)
         av_log(ctx, AV_LOG_WARNING, "The input frame is not in sRGB, colors may be off\n");
 
+#ifdef OURO_LOOPS
+    ret = count_colors(s, s->prev_frame ? s->prev_frame : in, s->prev_frame ? in : NULL);
+    if (ret < 0) {
+        av_frame_free(&in);
+        return ret;
+    }
+    if (ret == 0) {
+#endif
     ret = s->prev_frame ? update_histogram_diff(s->histogram, s->prev_frame, in)
                         : update_histogram_frame(s->histogram, in);
     if (ret > 0)
         s->nb_refs += ret;
+#ifdef OURO_LOOPS
+    }
+#endif
 
     if (s->stats_mode == STATS_MODE_DIFF_FRAMES) {
         av_frame_free(&s->prev_frame);
@@ -497,6 +655,11 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
         s->nb_boxes = 0;
         memset(s->boxes, 0, sizeof(s->boxes));
         memset(s->histogram, 0, sizeof(s->histogram));
+#ifdef OURO_LOOPS
+        if (s->often)
+            forget_colors(s);
+        s->by_node = 0;
+#endif
     } else {
         av_frame_free(&in);
     }
@@ -554,6 +717,11 @@ static av_cold void uninit(AVFilterContext *ctx)
         av_freep(&s->histogram[i].entries);
     av_freep(&s->refs);
     av_frame_free(&s->prev_frame);
+#ifdef OURO_LOOPS
+    av_freep(&s->often);
+    av_freep(&s->seen);
+    av_freep(&s->before);
+#endif
 }
 
 static const AVFilterPad palettegen_inputs[] = {

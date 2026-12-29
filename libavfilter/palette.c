@@ -19,6 +19,11 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#define OURO_X86 1
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include "libavutil/thread.h"
+#endif
 #include "libavutil/common.h"
 #include "palette.h"
 
@@ -212,3 +217,21 @@ uint32_t ff_lowbias32(uint32_t x)
     x ^= x >> 16;
     return x;
 }
+
+#ifdef OURO_LOOPS
+static uint16_t ouro_roots[K + 2];
+
+static av_cold void ouro_find_roots(void)
+{
+    for (int i = 0; i < K + 2; i++)
+        ouro_roots[i] = cbrt01_int(i);
+}
+
+void ff_ouro_oklab_tables(const uint16_t **linear, const uint16_t **roots)
+{
+    static AVOnce once = AV_ONCE_INIT;
+    ff_thread_once(&once, ouro_find_roots);
+    *linear = srgb2linear;
+    *roots  = ouro_roots;
+}
+#endif

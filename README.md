@@ -15,8 +15,14 @@
 | minterpolate, 40 frames | 4408 ms | 325 ms | 13.6 |
 | vaguedenoiser | 12696 ms | 1015 ms | 12.5 |
 | minterpolate=me_mode=bidir, 40 frames | 7598 ms | 616 ms | 12.3 |
+| palettegen | 8915 ms | 730 ms | 12.2 |
+| palettegen, then paletteuse=dither=bayer | 20623 ms | 1991 ms | 10.4 |
 | minterpolate=mi_mode=blend | 1956 ms | 191 ms | 10.2 |
+| palettegen, then paletteuse | 94215 ms | 9426 ms | 10.0 |
 | median=3 (7x7) | 3085 ms | 320 ms | 9.6 |
+| palettegen, then paletteuse=dither=none | 15413 ms | 1680 ms | 9.2 |
+| palettegen=stats_mode=diff | 5687 ms | 650 ms | 8.7 |
+| palettegen=stats_mode=single | 12564 ms | 1458 ms | 8.6 |
 | nlmeans, 40 frames | 23700 ms | 2942 ms | 8.1 |
 | chromakey | 1308 ms | 161 ms | 8.1 |
 | chromakey=green:.2:.3 | 1527 ms | 189 ms | 8.1 |
@@ -24,6 +30,7 @@
 | vmafmotion | 1686 ms | 226 ms | 7.5 |
 | edgedetect=mode=colormix | 11033 ms | 1659 ms | 6.7 |
 | tmedian | 797 ms | 129 ms | 6.2 |
+| palettegen, then paletteuse=dither=floyd_steinberg | 78782 ms | 12838 ms | 6.1 |
 | removegrain=8 | 755 ms | 128 ms | 5.9 |
 | edgedetect | 3670 ms | 619 ms | 5.9 |
 | nlmeans=s=3, 40 frames | 23749 ms | 4108 ms | 5.8 |
@@ -87,10 +94,12 @@
 | xfade=hlslice | 583 ms | 300 ms | 1.9 |
 | xfade=fadegrays | 713 ms | 372 ms | 1.9 |
 | selectivecolor with five ranges | 1265 ms | 666 ms | 1.9 |
+| fade, rgb24 | 273 ms | 142 ms | 1.9 |
 | kirsch | 291 ms | 160 ms | 1.8 |
 | tinterlace | 312 ms | 174 ms | 1.8 |
 | xfade=circleopen | 652 ms | 363 ms | 1.8 |
 | xfade=smoothleft | 589 ms | 335 ms | 1.8 |
+| fade to a color, rgb24 | 331 ms | 187 ms | 1.8 |
 | dedot | 382 ms | 221 ms | 1.7 |
 | roberts | 240 ms | 142 ms | 1.7 |
 | lenscorrection | 202 ms | 121 ms | 1.7 |
@@ -98,6 +107,7 @@
 | xfade=smoothup | 574 ms | 332 ms | 1.7 |
 | tblend=all_mode=softlight | 233 ms | 140 ms | 1.7 |
 | tblend=all_mode=hardoverlay | 233 ms | 141 ms | 1.7 |
+| overlay, yuv420p | 291 ms | 168 ms | 1.7 |
 | histogram | 930 ms | 580 ms | 1.6 |
 | signalstats | 801 ms | 492 ms | 1.6 |
 | vibrance=.3, rgb24 | 372 ms | 235 ms | 1.6 |
@@ -112,11 +122,13 @@
 | deflicker | 404 ms | 274 ms | 1.5 |
 | colorlevels=rimin=.1, rgb24 | 213 ms | 142 ms | 1.5 |
 | tblend=all_mode=harmonic | 209 ms | 139 ms | 1.5 |
+| overlay, yuv444p | 647 ms | 459 ms | 1.4 |
 | tlut2 | 167 ms | 117 ms | 1.4 |
 | rgbashift | 205 ms | 146 ms | 1.4 |
 | lutrgb | 183 ms | 130 ms | 1.4 |
 | deband | 792 ms | 563 ms | 1.4 |
 | bilateral=planes=15 | 1437 ms | 1016 ms | 1.4 |
+| fade, yuv420p | 184 ms | 140 ms | 1.3 |
 | curves | 217 ms | 163 ms | 1.3 |
 | prewitt | 170 ms | 135 ms | 1.3 |
 | sobel | 198 ms | 157 ms | 1.3 |
@@ -172,11 +184,17 @@ Whole runs on ten seconds of 1080i, Apple M3 Pro, on a computer that did other w
 | chromakey=green:.2:.3 | 594 ms | 80 ms | 7.4 |
 | vmafmotion | 317 ms | 47 ms | 6.7 |
 | hsvkey=30:.4:.4:.2:.3 | 450 ms | 69 ms | 6.5 |
+| palettegen, then paletteuse | 6751 ms | 1205 ms | 5.6 |
 | nlmeans | 21044 ms | 3987 ms | 5.3 |
+| palettegen=stats_mode=single | 2617 ms | 507 ms | 5.2 |
+| palettegen | 1434 ms | 280 ms | 5.1 |
+| palettegen, then paletteuse=dither=bayer | 3090 ms | 647 ms | 4.8 |
 | hqx=3 | 1496 ms | 324 ms | 4.6 |
 | hqx=4 | 2071 ms | 463 ms | 4.5 |
+| palettegen=stats_mode=diff | 1436 ms | 317 ms | 4.5 |
 | xfade=fadefast | 548 ms | 126 ms | 4.3 |
 | xfade=fadeslow | 542 ms | 127 ms | 4.3 |
+| palettegen, then paletteuse=dither=none | 2571 ms | 595 ms | 4.3 |
 | huesaturation=20:.3 | 203 ms | 50 ms | 4.1 |
 | hqx=2 | 1067 ms | 262 ms | 4.1 |
 | dilation | 107 ms | 27 ms | 4.0 |
@@ -184,6 +202,7 @@ Whole runs on ten seconds of 1080i, Apple M3 Pro, on a computer that did other w
 | colorbalance=.3, rgb24 | 369 ms | 93 ms | 4.0 |
 | unsharp=5:5:1:5:5:1 | 139 ms | 37 ms | 3.8 |
 | nlmeans=s=3 | 21172 ms | 5519 ms | 3.8 |
+| palettegen, then paletteuse=dither=floyd_steinberg | 6642 ms | 1727 ms | 3.8 |
 | hsvhold=30:.4:.4:.2:.3 | 142 ms | 39 ms | 3.6 |
 | cas=.5 | 232 ms | 67 ms | 3.5 |
 | xfade=dissolve | 335 ms | 98 ms | 3.4 |
@@ -214,15 +233,18 @@ Whole runs on ten seconds of 1080i, Apple M3 Pro, on a computer that did other w
 | bitplanenoise | 76 ms | 35 ms | 2.2 |
 | xfade=hlslice | 197 ms | 90 ms | 2.2 |
 | fieldmatch | 737 ms | 335 ms | 2.2 |
+| fade to a color, rgb24 | 71 ms | 34 ms | 2.1 |
 | xbr=4 | 1646 ms | 842 ms | 2.0 |
 | tonemap=mobius, with the way to float and back | 242 ms | 123 ms | 2.0 |
 | xfade=circleopen | 235 ms | 117 ms | 2.0 |
 | blurdetect | 1122 ms | 550 ms | 2.0 |
 | tblend=all_mode=softdifference | 75 ms | 37 ms | 2.0 |
+| fade, rgb24 | 65 ms | 32 ms | 2.0 |
 | xfade=vuslice | 151 ms | 78 ms | 1.9 |
 | telecine,fieldmatch,decimate | 899 ms | 476 ms | 1.9 |
 | tblend=all_mode=hardoverlay | 72 ms | 37 ms | 1.9 |
 | tblend=all_mode=vividlight | 68 ms | 36 ms | 1.9 |
+| palettegen=stats_mode=single, then paletteuse=new=1 | 10556 ms | 5491 ms | 1.9 |
 | rgbashift=rh=5:gv=-3 | 57 ms | 31 ms | 1.8 |
 | xfade=distance | 263 ms | 144 ms | 1.8 |
 | xfade=fadegrays | 232 ms | 131 ms | 1.8 |
@@ -248,9 +270,11 @@ Whole runs on ten seconds of 1080i, Apple M3 Pro, on a computer that did other w
 | bilateral=planes=15 | 232 ms | 155 ms | 1.5 |
 | xfade=horzopen | 148 ms | 102 ms | 1.5 |
 | selectivecolor with five ranges | 372 ms | 250 ms | 1.5 |
+| fade, yuv420p | 37 ms | 25 ms | 1.5 |
 | chromashift=cbh=5:crv=-3 | 27 ms | 21 ms | 1.3 |
 | vibrance=.3, rgb24 | 100 ms | 76 ms | 1.3 |
 | chromahold | 31 ms | 24 ms | 1.3 |
+| overlay, rgb24 | 188 ms | 162 ms | 1.2 |
 | lumakey | 37 ms | 34 ms | 1.1 |
 | hqdn3d | 186 ms | 164 ms | 1.1 |
 | bitplanenoise=3:1 | 172 ms | 182 ms | 0.9 |

@@ -54,4 +54,9 @@ uint32_t ff_oklab_int_to_srgb_u8(struct Lab c);
  */
 uint32_t ff_lowbias32(uint32_t x);
 
+#ifdef OURO_LOOPS
+/* The linear value of each sRGB component (256), and the cube roots from 0 up to a bit more than 1 (65537): with both an OkLab color takes a few steps */
+void ff_ouro_oklab_tables(const uint16_t **linear, const uint16_t **roots);
+#endif
+
 #endif /* AVFILTER_PALETTE_H */

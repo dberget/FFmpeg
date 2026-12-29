@@ -25,6 +25,8 @@
  * overlay one video on top of another
  */
 
+#define OURO_X86 1
+#include "libavfilter/ouro/ouro.h"
 #include "avfilter.h"
 #include "formats.h"
 #include "libavutil/common.h"
@@ -40,6 +42,18 @@
 #include "framesync.h"
 #include "video.h"
 #include "vf_overlay.h"
+#ifdef OURO_LOOPS
+#include "libavutil/cpu.h"
+#include "ouro/ouro_join3.h"
+#include "ouro/ouro_join4.h"
+#include "ouro/ouro_ovrow.h"
+#include "ouro/ouro_split3.h"
+#include "ouro/ouro_split4.h"
+#if ARCH_AARCH64
+#include "ouro/ouro_ovrow420.h"
+#include "ouro/ouro_ovrow422.h"
+#endif
+#endif
 
 typedef struct ThreadData {
     AVFrame *dst, *src;
@@ -368,6 +382,34 @@ static int config_output(AVFilterLink *outlink)
  * Blend image in src to destination buffer dst at position (x, y).
  */
 
+#ifdef OURO_LOOPS
+/* n pixels of S over d, which has no alpha: the channels apart, laid over each other, and together again */
+static void ouro_packed_row(const OverlayContext *s, uint8_t *d, const uint8_t *S, int n)
+{
+    const int dstep = s->main_pix_step[0];
+
+    while (n > 0) {
+        const int w = FFMIN(n, 512);
+        uint8_t over[4][512], under[4][512];
+
+        ouro_split4(S, 4 * w, over[0], w, over[1], w, over[2], w, over[3], w);
+        if (dstep == 3)
+            ouro_split3(d, 3 * w, under[0], w, under[1], w, under[2], w);
+        else
+            ouro_split4(d, 4 * w, under[0], w, under[1], w, under[2], w, under[3], w);
+        for (int k = R; k <= B; k++)
+            ouro_ovrow(over[s->overlay_rgba_map[k]], w, over[s->overlay_rgba_map[A]], w, under[s->main_rgba_map[k]], w);
+        if (dstep == 3)
+            ouro_join3(under[0], w, under[1], w, under[2], w, d, 3 * w);
+        else
+            ouro_join4(under[0], w, under[1], w, under[2], w, under[3], w, d, 4 * w);
+        d += dstep * w;
+        S += 4 * w;
+        n -= w;
+    }
+}
+#endif
+
 static av_always_inline void blend_slice_packed_rgb(AVFilterContext *ctx,
                                    AVFrame *dst, const AVFrame *src,
                                    int main_has_alpha, int x, int y,
@@ -408,6 +450,15 @@ static av_always_inline void blend_slice_packed_rgb(AVFilterContext *ctx,
         S = sp + j     * sstep;
         d = dp + (x+j) * dstep;
 
+#ifdef OURO_LOOPS
+        /* without AVX2 FFmpeg's own lines are as quick on x86-64 */
+        if (!main_has_alpha && !main_straight && overlay_straight && sstep == 4 && (!ARCH_X86_64 || av_get_cpu_flags() & AV_CPU_FLAG_AVX2)) {
+            ouro_packed_row(s, d, S, FFMIN(-x + dst_w, src_w) - j);
+            dp += dst->linesize[0];
+            sp += src->linesize[0];
+            continue;
+        }
+#endif
         for (jmax = FFMIN(-x + dst_w, src_w); j < jmax; j++) {
             alpha = S[sa];
 
@@ -757,6 +808,44 @@ static int config_input_main(AVFilterLink *inlink)
     return 0;
 }
 
+#if defined(OURO_LOOPS) && ARCH_AARCH64
+static int ouro_row_44(uint8_t *d, uint8_t *da, uint8_t *s, uint8_t *a, int w, ptrdiff_t alinesize)
+{
+    if (w <= 0)
+        return 0;
+    ouro_ovrow(s, w, a, w, d, w);
+    return w;
+}
+
+/* The last pixel may have no neighbor on its right: that one is for the caller */
+static int ouro_row_20(uint8_t *d, uint8_t *da, uint8_t *s, uint8_t *a, int w, ptrdiff_t alinesize)
+{
+    if (--w <= 0)
+        return 0;
+    ouro_ovrow420(s, w, a, 2 * w, a + alinesize, 2 * w, d, w);
+    return w;
+}
+
+static int ouro_row_22(uint8_t *d, uint8_t *da, uint8_t *s, uint8_t *a, int w, ptrdiff_t alinesize)
+{
+    if (--w <= 0)
+        return 0;
+    ouro_ovrow422(s, w, a, 2 * w, d, w);
+    return w;
+}
+
+static void ouro_choose_rows(OverlayContext *s, int straight)
+{
+    const int yuv420 = s->format == OVERLAY_FORMAT_YUV420, yuv422 = s->format == OVERLAY_FORMAT_YUV422;
+
+    if (!straight || s->main_has_alpha || s->main_desc->comp[0].step != 1 || s->main_desc->comp[1].step != 1 ||
+        !(yuv420 || yuv422 || s->format == OVERLAY_FORMAT_YUV444 || s->format == OVERLAY_FORMAT_GBRP))
+        return;
+    s->blend_row[0] = ouro_row_44;
+    s->blend_row[1] = s->blend_row[2] = yuv420 ? ouro_row_20 : yuv422 ? ouro_row_22 : ouro_row_44;
+}
+#endif
+
 static int init_slice_fn(AVFilterContext *ctx)
 {
     OverlayContext *s = ctx->priv;
@@ -837,6 +926,9 @@ static int init_slice_fn(AVFilterContext *ctx)
 
 #if ARCH_X86 && HAVE_X86ASM
     ff_overlay_init_x86(ctx);
+#endif
+#if defined(OURO_LOOPS) && ARCH_AARCH64
+    ouro_choose_rows(s, overlay_straight);
 #endif
 
     return 0;

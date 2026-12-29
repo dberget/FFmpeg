@@ -31,7 +31,24 @@ OBJS-$(HAVE_LIBC_MSVCRT)                     += file_open.o
 OBJS-$(HAVE_THREADS)                         += pthread.o
 
 # loops in Ouro, see ouro/README.md
-OBJS-$(ARCH_AARCH64) += ouro/ouro_bltab.o \
+OBJS-$(ARCH_AARCH64) += ouro/ouro_ssblock.o \
+    ouro/ouro_fdpack.o \
+    ouro/ouro_fdrow16.o \
+    ouro/ouro_fdrow.o \
+    ouro/ouro_ovrow422.o \
+    ouro/ouro_ovrow420.o \
+    ouro/ouro_ovrow.o \
+    ouro/ouro_puwave.o \
+    ouro/ouro_pucell.o \
+    ouro/ouro_pglab.o \
+    ouro/ouro_pufloyd.o \
+    ouro/ouro_pubayer.o \
+    ouro/ouro_pudown.o \
+    ouro/ouro_pulook.o \
+    ouro/ouro_pudith.o \
+    ouro/ouro_pgcut.o \
+    ouro/ouro_pghist.o \
+    ouro/ouro_bltab.o \
     ouro/ouro_hvhold8.o \
     ouro/ouro_hvhard8.o \
     ouro/ouro_hvkey8.o \
@@ -226,6 +243,20 @@ OBJS-$(ARCH_AARCH64) += ouro/ouro_bltab.o \
     ouro/ouros_lut_planar_8bits.o \
     ouro/ouros_negate8.o
 OBJS-$(ARCH_X86_64) += ouro/x86/pick.o \
+    ouro/x86/ouro_fdpack_avx2.o ouro/x86/ouro_fdpack_any.o \
+    ouro/x86/ouro_fdrow16_avx2.o ouro/x86/ouro_fdrow16_any.o \
+    ouro/x86/ouro_fdrow_avx2.o ouro/x86/ouro_fdrow_any.o \
+    ouro/x86/ouro_ovrow_avx2.o ouro/x86/ouro_ovrow_any.o \
+    ouro/x86/ouro_puwave_avx2.o ouro/x86/ouro_puwave_any.o \
+    ouro/x86/ouro_pucell_avx2.o ouro/x86/ouro_pucell_any.o \
+    ouro/x86/ouro_pglab_avx2.o ouro/x86/ouro_pglab_any.o \
+    ouro/x86/ouro_pufloyd_avx2.o ouro/x86/ouro_pufloyd_any.o \
+    ouro/x86/ouro_pubayer_avx2.o ouro/x86/ouro_pubayer_any.o \
+    ouro/x86/ouro_pudown_avx2.o ouro/x86/ouro_pudown_any.o \
+    ouro/x86/ouro_pulook_avx2.o ouro/x86/ouro_pulook_any.o \
+    ouro/x86/ouro_pudith_avx2.o ouro/x86/ouro_pudith_any.o \
+    ouro/x86/ouro_pgcut_avx2.o ouro/x86/ouro_pgcut_any.o \
+    ouro/x86/ouro_pghist_avx2.o ouro/x86/ouro_pghist_any.o \
     ouro/x86/ouro_bltab_avx2.o ouro/x86/ouro_bltab_any.o \
     ouro/x86/ouro_hvhold8_avx2.o ouro/x86/ouro_hvhold8_any.o \
     ouro/x86/ouro_hvhard8_avx2.o ouro/x86/ouro_hvhard8_any.o \

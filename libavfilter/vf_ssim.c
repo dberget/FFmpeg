@@ -34,6 +34,8 @@
  * Calculate the SSIM between two input videos.
  */
 
+#define OURO_X86 1
+#include "libavfilter/ouro/ouro.h"
 #include "libavutil/avstring.h"
 #include "libavutil/file_open.h"
 #include "libavutil/mem.h"
@@ -44,6 +46,9 @@
 #include "filters.h"
 #include "framesync.h"
 #include "ssim.h"
+#if defined(OURO_LOOPS) && ARCH_AARCH64
+#include "ouro/ouro_ssblock.h"
+#endif
 
 typedef struct SSIMContext {
     const AVClass *class;
@@ -174,6 +179,17 @@ static float ssim_end1x(int64_t s1, int64_t s2, int64_t ss, int64_t s12, int max
     return (float)(2 * fs1 * fs2 + ssim_c1) * (float)(2 * covar + ssim_c2)
          / ((float)(fs1 * fs1 + fs2 * fs2 + ssim_c1) * (float)(vars + ssim_c2));
 }
+
+#if defined(OURO_LOOPS) && ARCH_AARCH64
+static void ouro_ssim_4x4xn_8bit(const uint8_t *main, ptrdiff_t main_stride, const uint8_t *ref, ptrdiff_t ref_stride, int (*sums)[4], int width)
+{
+    const int64_t side[3] = { main_stride, ref_stride, width & ~3 };
+
+    if (side[2])
+        ouro_ssblock(main, 3 * main_stride + 4 * side[2], ref, 3 * ref_stride + 4 * side[2], side, 3, &sums[0][0], 4 * side[2]);
+    ssim_4x4xn_8bit(main + 4 * side[2], main_stride, ref + 4 * side[2], ref_stride, sums + side[2], width & 3);
+}
+#endif
 
 static float ssim_end1(int s1, int s2, int ss, int s12)
 {
@@ -480,6 +496,9 @@ static int config_input_ref(AVFilterLink *inlink)
 
     s->ssim_plane = desc->comp[0].depth > 8 ? ssim_plane_16bit : ssim_plane;
     s->dsp.ssim_4x4_line = ssim_4x4xn_8bit;
+#if defined(OURO_LOOPS) && ARCH_AARCH64
+    s->dsp.ssim_4x4_line = ouro_ssim_4x4xn_8bit;
+#endif
     s->dsp.ssim_end_line = ssim_endn_8bit;
 #if ARCH_X86 && HAVE_X86ASM
     ff_ssim_init_x86(&s->dsp);

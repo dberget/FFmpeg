@@ -25,6 +25,8 @@
  * based heavily on vf_negate.c by Bobby Bingham
  */
 
+#define OURO_X86 1
+#include "libavfilter/ouro/ouro.h"
 #include "libavutil/avassert.h"
 #include "libavutil/avstring.h"
 #include "libavutil/common.h"
@@ -36,6 +38,12 @@
 #include "filters.h"
 #include "formats.h"
 #include "video.h"
+#ifdef OURO_LOOPS
+#include "ouro/ouro_fdpack.h"
+#include "ouro/ouro_fdrow.h"
+#include "ouro/ouro_fdrow16.h"
+#include "libavutil/mem.h"
+#endif
 
 #define R 0
 #define G 1
@@ -248,6 +256,38 @@ static av_always_inline void filter_rgb_planar(FadeContext *s, const AVFrame *fr
     }
 }
 
+#ifdef OURO_LOOPS
+/* Each byte of a row gets the factor and the color of its channel. 0: no memory */
+static int ouro_fade_rgb(FadeContext *s, AVFrame *frame, int slice_start, int slice_end)
+{
+    const int step = s->is_planar ? 1 : s->bpp, n = frame->width * step, planes = s->is_planar ? 3 + !!s->alpha : 1;
+    int32_t *f = av_malloc_array(n, 2 * sizeof(*f)), *c = f + n;
+
+    if (!f)
+        return 0;
+    for (int plane = 0; plane < planes; plane++) {
+        static const uint8_t channel[4] = { G, B, R, A };
+        for (int i = 0; i < n; i++) {
+            f[i] = 1 << 16;
+            c[i] = 0;
+        }
+        for (int k = R; k <= (s->alpha ? A : B); k++) {
+            const int color = s->color_rgba[k];
+            if (s->is_planar && channel[plane] != k)
+                continue;
+            for (int i = s->is_planar ? 0 : s->rgba_map[k]; i < n; i += step) {
+                f[i] = s->factor;
+                c[i] = (color << 16) - color * s->factor + (1 << 15);
+            }
+        }
+        for (int i = slice_start; i < slice_end; i++)
+            ouro_fdpack(frame->data[plane] + i * frame->linesize[plane], n, f, n, c, n);
+    }
+    av_free(f);
+    return 1;
+}
+#endif
+
 static int filter_slice_rgb(AVFilterContext *ctx, void *arg, int jobnr,
                             int nb_jobs)
 {
@@ -256,6 +296,10 @@ static int filter_slice_rgb(AVFilterContext *ctx, void *arg, int jobnr,
     int slice_start = ff_slice_pos(frame->height, jobnr, nb_jobs);
     int slice_end   = ff_slice_pos(frame->height, jobnr + 1, nb_jobs);
 
+#ifdef OURO_LOOPS
+    if (frame->width > 0 && ouro_fade_rgb(s, frame, slice_start, slice_end))
+        return 0;
+#endif
     if      (s->is_planar && s->alpha)
                           filter_rgb_planar(s, frame, slice_start, slice_end, 1);
     else if (s->is_planar)
@@ -280,6 +324,13 @@ static int filter_slice_luma(AVFilterContext *ctx, void *arg, int jobnr,
     for (int k = 0; k < 1 + 2 * (s->is_planar && s->is_rgb); k++) {
         for (i = slice_start; i < slice_end; i++) {
             uint8_t *p = frame->data[k] + i * frame->linesize[k];
+#ifdef OURO_LOOPS
+            if (frame->width > 0) {
+                const int32_t q[2] = { s->factor, s->black_level_scaled - s->black_level * s->factor };
+                ouro_fdrow(p, frame->width * s->bpp, q, 2);
+                continue;
+            }
+#endif
             for (j = 0; j < frame->width * s->bpp; j++) {
                 /* s->factor is using 16 lower-order bits for decimal
                  * places. 32768 = 1 << 15, it is an integer representation
@@ -305,6 +356,13 @@ static int filter_slice_luma16(AVFilterContext *ctx, void *arg, int jobnr,
     for (int k = 0; k < 1 + 2 * (s->is_planar && s->is_rgb); k++) {
         for (i = slice_start; i < slice_end; i++) {
             uint16_t *p = (uint16_t *)(frame->data[k] + i * frame->linesize[k]);
+#ifdef OURO_LOOPS
+            if (frame->width > 0) {
+                const int32_t q[2] = { s->factor, (uint32_t)s->black_level_scaled - (uint32_t)s->black_level * s->factor };
+                ouro_fdrow16(p, frame->width * s->bpp, q, 2);
+                continue;
+            }
+#endif
             for (j = 0; j < frame->width * s->bpp; j++) {
                 /* s->factor is using 16 lower-order bits for decimal
                  * places. 32768 = 1 << 15, it is an integer representation
@@ -332,6 +390,13 @@ static int filter_slice_chroma(AVFilterContext *ctx, void *arg, int jobnr,
     for (plane = 1; plane < 3; plane++) {
         for (i = slice_start; i < slice_end; i++) {
             uint8_t *p = frame->data[plane] + i * frame->linesize[plane];
+#ifdef OURO_LOOPS
+            if (frame->width > 0) {
+                const int32_t q[2] = { s->factor, 8421367 - 128 * s->factor };
+                ouro_fdrow(p, width, q, 2);
+                continue;
+            }
+#endif
             for (j = 0; j < width; j++) {
                 /* 8421367 = ((128 << 1) + 1) << 15. It is an integer
                  * representation of 128.5. The .5 is for rounding
@@ -361,6 +426,13 @@ static int filter_slice_chroma16(AVFilterContext *ctx, void *arg, int jobnr,
     for (plane = 1; plane < 3; plane++) {
         for (i = slice_start; i < slice_end; i++) {
             uint16_t *p = (uint16_t *)(frame->data[plane] + i * frame->linesize[plane]);
+#ifdef OURO_LOOPS
+            if (frame->width > 0) {
+                const int32_t q[2] = { s->factor, (uint32_t)add - (uint32_t)mid * s->factor };
+                ouro_fdrow16(p, width, q, 2);
+                continue;
+            }
+#endif
             for (j = 0; j < width; j++) {
                 *p = ((*p - mid) * s->factor + add) >> 16;
                 p++;
@@ -384,6 +456,13 @@ static int filter_slice_alpha(AVFilterContext *ctx, void *arg, int jobnr,
     for (i = slice_start; i < slice_end; i++) {
         uint8_t *p = frame->data[plane] + i * frame->linesize[plane] + s->is_packed_rgb*s->rgba_map[A];
         int step = s->is_packed_rgb ? 4 : 1;
+#ifdef OURO_LOOPS
+        if (step == 1 && frame->width > 0) {
+            const int32_t q[2] = { s->factor, s->black_level_scaled - s->black_level * s->factor };
+            ouro_fdrow(p, frame->width, q, 2);
+            continue;
+        }
+#endif
         for (j = 0; j < frame->width; j++) {
             /* s->factor is using 16 lower-order bits for decimal
              * places. 32768 = 1 << 15, it is an integer representation
