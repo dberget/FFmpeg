@@ -20,6 +20,9 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
+#define OURO_X86 1 /* its loops are there for x86-64, too */
+#include "libavfilter/ouro/ouro.h"
+
 /**
  * @file
  * high quality 3d video denoiser, ported from MPlayer
@@ -76,6 +79,44 @@ static void denoise_temporal(uint8_t *src, uint8_t *dst,
     }
 }
 
+#ifdef OURO_LOOPS
+#include "ouro/ouro_hqdn4.h"
+
+/* Lines y to y + 3 of 8 bits; the line above them stands in line_ant. */
+static void denoise_spatial_4_ouro(const uint8_t *src, uint8_t *dst, uint16_t *line_ant, uint16_t *frame_ant,
+                                   int w, ptrdiff_t sstride, ptrdiff_t dstride, const int16_t *spatial, const int16_t *temporal)
+{
+    enum { MANY = 1024 };
+    uint8_t o[4][MANY];
+    uint16_t g[4][MANY], line[MANY], st[4], en[4];
+
+    /* the first column has nothing to its left */
+    for (int k = 0, up = line_ant[0]; k < 4; k++) {
+        const int now = (src[k * sstride] << 8) + 127;
+        int tmp = up = now + spatial[((up - now) >> 4) & 8191];
+        tmp += temporal[((frame_ant[k * (ptrdiff_t)w] - tmp) >> 4) & 8191];
+        frame_ant[k * (ptrdiff_t)w] = tmp;
+        line_ant[0] = up;
+        st[k] = now;
+        dst[k * dstride] = tmp >> 8;
+    }
+    for (int x = 1; x < w; x += MANY) {
+        const int n = FFMIN(MANY, w - x);
+        const uint8_t *r = src + x;
+        uint16_t *f = frame_ant + x;
+        ouro_hqdn4(r + 0 * sstride, n, r + 1 * sstride, n, r + 2 * sstride, n, r + 3 * sstride, n,
+                   f + 0 * (ptrdiff_t)w, n, f + 1 * (ptrdiff_t)w, n, f + 2 * (ptrdiff_t)w, n, f + 3 * (ptrdiff_t)w, n, line_ant + x, n, spatial, 8192, temporal, 8192, st, 4,
+                   o[0], n, o[1], n, o[2], n, o[3], n, g[0], n, g[1], n, g[2], n, g[3], n, line, n, en, 4);
+        for (int k = 0; k < 4; k++) {
+            memcpy(dst + k * dstride + x, o[k], n);
+            memcpy(f + k * (ptrdiff_t)w, g[k], n * sizeof(*f));
+        }
+        memcpy(line_ant + x, line, n * sizeof(*line));
+        memcpy(st, en, sizeof(st));
+    }
+}
+#endif
+
 av_always_inline
 static void denoise_spatial(HQDN3DContext *s,
                             uint8_t *src, uint8_t *dst,
@@ -99,7 +140,25 @@ static void denoise_spatial(HQDN3DContext *s,
         STORE(x, tmp);
     }
 
+#ifdef OURO_LOOPS
+    y = 1;
+    if (depth == 8 && h > 4) {
+        int16_t sp[8192], tm[8192]; /* first what stands for differences from 0 up */
+        memcpy(sp, spatial, sizeof(sp) / 2);
+        memcpy(sp + 4096, spatial - 4096, sizeof(sp) / 2);
+        memcpy(tm, temporal, sizeof(tm) / 2);
+        memcpy(tm + 4096, temporal - 4096, sizeof(tm) / 2);
+        for (; y + 4 <= h; y += 4) {
+            denoise_spatial_4_ouro(src + sstride, dst + dstride, line_ant, frame_ant + w, w, sstride, dstride, sp, tm);
+            src += 4 * (ptrdiff_t)sstride;
+            dst += 4 * (ptrdiff_t)dstride;
+            frame_ant += 4 * (ptrdiff_t)w;
+        }
+    }
+    for (; y < h; y++) {
+#else
     for (y = 1; y < h; y++) {
+#endif
         src += sstride;
         dst += dstride;
         frame_ant += w;

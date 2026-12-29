@@ -18,6 +18,9 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#define OURO_X86 1 /* its loops are there for x86-64, too */
+#include "libavfilter/ouro/ouro.h"
+
 #include <float.h>
 
 #include "libavutil/opt.h"
@@ -332,6 +335,45 @@ static const enum AVPixelFormat pixel_fmts[] = {
     AV_PIX_FMT_NONE
 };
 
+#ifdef OURO_LOOPS
+#include "ouro/ouro_pixels.h"
+
+/* Without preserving lightness each byte stands for one other. */
+static int temperature_slice8_ouro(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
+{
+    ColorTemperatureContext *s = ctx->priv;
+    AVFrame *frame = arg;
+    const int planar = av_pix_fmt_desc_get(frame->format)->flags & AV_PIX_FMT_FLAG_PLANAR, step = s->step;
+    const int start = ff_slice_pos(frame->height, jobnr, nb_jobs), end = ff_slice_pos(frame->height, jobnr + 1, nb_jobs);
+    uint8_t table[3][256];
+    const uint8_t *of[4] = { NULL };
+
+    if (s->preserve != 0.f || !planar && step != 3 && step != 4)
+        return planar ? temperature_slice8(ctx, arg, jobnr, nb_jobs) : temperature_slice8p(ctx, arg, jobnr, nb_jobs);
+    for (int c = 0; c < 3; c++) {
+        for (int i = 0; i < 256; i++) {
+            float v = i, nv;
+            nv = v * s->color[c];
+            nv = lerpf(v, nv, s->mix);
+            table[c][i] = av_clip_uint8(nv);
+        }
+        if (!planar)
+            of[s->rgba_map[c]] = table[c];
+    }
+    for (int y = start; y < end; y++)
+        if (planar) {
+            for (int c = 0; c < 3; c++) {
+                uint8_t *p = frame->data[(c + 2) % 3] + y * (ptrdiff_t)frame->linesize[(c + 2) % 3];
+                ouro_table_row(p, p, table[c], frame->width);
+            }
+        } else {
+            uint8_t *p = frame->data[0] + y * (ptrdiff_t)frame->linesize[0];
+            ouro_table_pixels(p, p, of, step, frame->width);
+        }
+    return 0;
+}
+#endif
+
 static av_cold int config_input(AVFilterLink *inlink)
 {
     AVFilterContext *ctx = inlink->dst;
@@ -352,6 +394,10 @@ static av_cold int config_input(AVFilterLink *inlink)
         s->do_slice = s->depth <= 8 ? temperature_slice8p : temperature_slice16p;
     if (s->depth == 32)
         s->do_slice = temperature_slice32;
+#ifdef OURO_LOOPS
+    if (s->depth <= 8)
+        s->do_slice = temperature_slice8_ouro;
+#endif
 
     ff_fill_rgba_map(s->rgba_map, inlink->format);
 

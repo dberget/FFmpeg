@@ -20,6 +20,9 @@
  * are permitted provided that the following conditions are met:
  */
 
+#define OURO_X86 1 /* its loops are there for x86-64, too */
+#include "libavfilter/ouro/ouro.h"
+
 #include "libavutil/imgutils.h"
 #include "libavutil/mem.h"
 #include "libavutil/opt.h"
@@ -125,6 +128,52 @@ static void check_params(MedianContext *s, AVFilterLink *inlink)
     s->t = (2 * s->radius * s->radiusV + s->radiusV + s->radius) * 2.f * s->percentile;
 }
 
+#ifdef OURO_LOOPS
+#include "ouro/ouro_median3.h"
+#include "ouro/ouro_median5.h"
+#include "ouro/ouro_median7.h"
+
+/* The middle one of 3 by 3, 5 by 5 or 7 by 7 pixels, by least and largest of rows. The room of the histograms holds its rows. */
+static void filter_plane_8_ouro(AVFilterContext *ctx, const uint8_t *ssrc, int src_linesize,
+                                uint8_t *ddst, int dst_linesize, int width, int height,
+                                int slice_h_start, int slice_h_end, int jobnr)
+{
+    MedianContext *s = ctx->priv;
+    const int64_t w = width;
+    const int radius = s->radius, k = 2 * radius + 1;
+    const size_t room = FFALIGN(w + 64, 64);
+    uint8_t *out = (uint8_t *)s->fine[jobnr], *col[7];
+    const uint8_t *r[7];
+
+    if (radius < 1 || radius > 3 || s->radiusV != radius || s->t != k * k / 2 || width < 16) {
+        filter_plane_8(ctx, ssrc, src_linesize, ddst, dst_linesize, width, height, slice_h_start, slice_h_end, jobnr);
+        return;
+    }
+    for (int i = 0; i < k; i++)
+        col[i] = out + (i + 1) * room;
+    for (int y = slice_h_start; y < slice_h_end; y++) {
+        for (int i = 0; i < k; i++)
+            r[i] = ssrc + av_clip(y + i - radius, 0, height - 1) * (ptrdiff_t)src_linesize;
+        switch (radius) {
+        case 1:
+            ouro_median3(r[0], w, r[1], w, r[2], w, out, w,
+                         col[0], w + 2, col[1], w + 2, col[2], w + 2);
+            break;
+        case 2:
+            ouro_median5(r[0], w, r[1], w, r[2], w, r[3], w, r[4], w, out, w,
+                         col[0], w + 4, col[1], w + 4, col[2], w + 4, col[3], w + 4, col[4], w + 4);
+            break;
+        case 3:
+            ouro_median7(r[0], w, r[1], w, r[2], w, r[3], w, r[4], w, r[5], w, r[6], w, out, w + 16,
+                         col[0], w + 22, col[1], w + 22, col[2], w + 22, col[3], w + 22, col[4], w + 22, col[5], w + 22, col[6], w + 22);
+            break;
+        }
+        memcpy(ddst, out, w);
+        ddst += dst_linesize;
+    }
+}
+#endif
+
 static int config_input(AVFilterLink *inlink)
 {
     const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get(inlink->format);
@@ -161,7 +210,11 @@ static int config_input(AVFilterLink *inlink)
     s->hmuladd = hmuladd;
 
     switch (s->depth) {
+#ifdef OURO_LOOPS
+    case  8: s->filter_plane = filter_plane_8_ouro; break;
+#else
     case  8: s->filter_plane = filter_plane_8;  break;
+#endif
     case  9: s->filter_plane = filter_plane_9;  break;
     case 10: s->filter_plane = filter_plane_10; break;
     case 12: s->filter_plane = filter_plane_12; break;

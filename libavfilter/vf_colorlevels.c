@@ -18,6 +18,9 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#define OURO_X86 1 /* its loops are there for x86-64, too */
+#include "libavfilter/ouro/ouro.h"
+
 #include "libavutil/opt.h"
 #include "libavutil/pixdesc.h"
 #include "avfilter.h"
@@ -316,6 +319,42 @@ static int colorlevels_preserve_slice_32_planar(AVFilterContext *ctx, void *arg,
     return 0;
 }
 
+#ifdef OURO_LOOPS
+#include "ouro/ouro_pixels.h"
+
+/* Without preserving a colour each byte stands for one other. The table is filled with the line above. */
+static int colorlevels_slice_8_ouro(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
+{
+    ColorLevelsContext *s = ctx->priv;
+    const ThreadData *td = arg;
+    const int start = ff_slice_pos(td->h, jobnr, nb_jobs), end = ff_slice_pos(td->h, jobnr + 1, nb_jobs), step = s->step;
+    uint8_t table[4][256];
+    const uint8_t *of[4] = { NULL };
+
+    if (!s->planar && step != 3 && step != 4 || s->nb_comp < 3 || s->nb_comp > 4)
+        return s->planar ? colorlevels_slice_8_planar(ctx, arg, jobnr, nb_jobs) : colorlevels_slice_8(ctx, arg, jobnr, nb_jobs);
+    for (int c = 0; c < s->nb_comp; c++) {
+        const int imin = td->imin[c], omin = td->omin[c];
+        const float coeff = td->coeff[c];
+        for (int v = 0; v < 256; v++)
+            table[c][v] = av_clip_uint8((v - imin) * coeff + omin);
+        if (!s->planar)
+            of[s->rgba_map[c]] = table[c];
+    }
+    for (int y = start; y < end; y++) {
+        /* The lines above begin a slice of the output by the line size of the input. Where the two differ, which is when the picture could
+         * not be changed in its place, their rows land where they do not belong. Here each has its own. */
+        const ptrdiff_t from = y * (ptrdiff_t)td->src_linesize, to = y * (ptrdiff_t)td->dst_linesize;
+        if (s->planar)
+            for (int c = 0; c < s->nb_comp; c++)
+                ouro_table_row(td->dstrow[c] + to, td->srcrow[c] + from, table[c], s->linesize);
+        else
+            ouro_table_pixels(td->dstrow[R] - s->rgba_map[R] + to, td->srcrow[R] - s->rgba_map[R] + from, of, step, s->linesize / step);
+    }
+    return 0;
+}
+#endif
+
 static int config_input(AVFilterLink *inlink)
 {
     AVFilterContext *ctx = inlink->dst;
@@ -332,7 +371,11 @@ static int config_input(AVFilterLink *inlink)
     ff_fill_rgba_map(s->rgba_map, inlink->format);
 
     if (!s->planar) {
+#ifdef OURO_LOOPS
+        s->colorlevels_slice[0] = colorlevels_slice_8_ouro;
+#else
         s->colorlevels_slice[0] = colorlevels_slice_8;
+#endif
         s->colorlevels_slice[1] = colorlevels_preserve_slice_8;
         if (s->bpp == 2) {
             s->colorlevels_slice[0] = colorlevels_slice_16;
@@ -341,7 +384,11 @@ static int config_input(AVFilterLink *inlink)
     } else {
         switch (s->depth) {
         case 8:
+#ifdef OURO_LOOPS
+            s->colorlevels_slice[0] = colorlevels_slice_8_ouro;
+#else
             s->colorlevels_slice[0] = colorlevels_slice_8_planar;
+#endif
             s->colorlevels_slice[1] = colorlevels_preserve_slice_8_planar;
             break;
         case 9:

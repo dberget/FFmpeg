@@ -19,6 +19,9 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#define OURO_X86 1 /* its loops are there for x86-64, too */
+#include "libavfilter/ouro/ouro.h"
+
 #include "motion_estimation.h"
 #include "libavcodec/mathops.h"
 #include "libavutil/common.h"
@@ -28,6 +31,9 @@
 #include "avfilter.h"
 #include "filters.h"
 #include "video.h"
+#ifdef OURO_LOOPS
+#include "ouro/ouro_blend10.h"
+#endif
 #include "scene_sad.h"
 
 #define ME_MODE_BIDIR 0
@@ -1116,6 +1122,16 @@ static void interpolate(AVFilterLink *inlink, AVFrame *avf_out)
                     height = AV_CEIL_RSHIFT(height, mi_ctx->log2_chroma_h);
                 }
 
+#ifdef OURO_LOOPS
+                if (alpha >= 0 && alpha <= ALPHA_MAX) {
+                    const AVFrame *a = mi_ctx->frames[1].avf, *b = mi_ctx->frames[2].avf;
+                    const int32_t set = alpha;
+                    for (y = 0; y < height; y++)
+                        ouro_blend10(a->data[plane] + y * (ptrdiff_t)a->linesize[plane], width, b->data[plane] + y * (ptrdiff_t)b->linesize[plane], width,
+                                     &set, 1, avf_out->data[plane] + y * (ptrdiff_t)avf_out->linesize[plane], width);
+                    continue;
+                }
+#endif
                 for (y = 0; y < height; y++) {
                     for (x = 0; x < width; x++) {
                         avf_out->data[plane][x + y * avf_out->linesize[plane]] =

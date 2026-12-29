@@ -21,6 +21,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include "libavfilter/ouro/ouro.h"
+
 #include "libavutil/imgutils.h"
 #include "libavutil/opt.h"
 #include "libavutil/pixdesc.h"
@@ -512,6 +514,39 @@ typedef struct ThreadData {
     int plane;
 } ThreadData;
 
+#ifdef OURO_LOOPS
+#include "ouro/ouro_grain1.h"
+#include "ouro/ouro_grain2.h"
+#include "ouro/ouro_grain3.h"
+#include "ouro/ouro_grain4.h"
+#include "ouro/ouro_grain5.h"
+#include "ouro/ouro_grain6.h"
+#include "ouro/ouro_grain7.h"
+#include "ouro/ouro_grain8.h"
+#include "ouro/ouro_grain9.h"
+#include "ouro/ouro_grain10.h"
+#include "ouro/ouro_grain11.h"
+#include "ouro/ouro_grain13.h"
+#include "ouro/ouro_grain15.h"
+#include "ouro/ouro_grain17.h"
+#include "ouro/ouro_grain18.h"
+#include "ouro/ouro_grain19.h"
+#include "ouro/ouro_grain20.h"
+#include "ouro/ouro_grain21.h"
+#include "ouro/ouro_grain22.h"
+#include "ouro/ouro_grain23.h"
+#include "ouro/ouro_grain24.h"
+
+/* by mode: three rows from the pixel on the left, out without the first and the last one */
+static void (*const ouro_grain[25])(const uint8_t *, int64_t, const uint8_t *, int64_t, const uint8_t *, int64_t, uint8_t *, int64_t) = {
+    [1] = ouro_grain1, [2] = ouro_grain2, [3] = ouro_grain3, [4] = ouro_grain4, [5] = ouro_grain5, [6] = ouro_grain6, [7] =
+    ouro_grain7, [8] = ouro_grain8, [9] = ouro_grain9, [10] = ouro_grain10, [11] = ouro_grain11, [13] = ouro_grain13, [15] =
+    ouro_grain15, [17] = ouro_grain17, [18] = ouro_grain18, [19] = ouro_grain19, [20] = ouro_grain20, [21] = ouro_grain21,
+    [22] = ouro_grain22, [23] = ouro_grain23, [24] = ouro_grain24, [12] = ouro_grain11, [14] = ouro_grain13, [16] =
+    ouro_grain15,
+};
+#endif
+
 static int filter_slice(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
 {
     RemoveGrainContext *s = ctx->priv;
@@ -544,6 +579,16 @@ static int filter_slice(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
             memcpy(dst, src, s->planewidth[i]);
             continue;
         }
+
+#ifdef OURO_LOOPS
+        if (s->planewidth[i] > 2) {
+            const int w = s->planewidth[i];
+            dst[0] = src[0];
+            ouro_grain[s->mode[i]](src - o0, w, src, w, src + o0, w, dst + 1, w);
+            dst[w - 1] = src[w - 1];
+            continue;
+        }
+#endif
 
         *dst++ = *src++;
 

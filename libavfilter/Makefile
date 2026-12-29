@@ -31,7 +31,39 @@ OBJS-$(HAVE_LIBC_MSVCRT)                     += file_open.o
 OBJS-$(HAVE_THREADS)                         += pthread.o
 
 # loops in Ouro, see ouro/README.md
-OBJS-$(ARCH_AARCH64) += ouro/ouro_deband8.o \
+OBJS-$(ARCH_AARCH64) += ouro/ouro_blend10.o \
+    ouro/ouro_grain24.o \
+    ouro/ouro_grain23.o \
+    ouro/ouro_grain22.o \
+    ouro/ouro_grain21.o \
+    ouro/ouro_grain20.o \
+    ouro/ouro_grain19.o \
+    ouro/ouro_grain18.o \
+    ouro/ouro_grain17.o \
+    ouro/ouro_grain15.o \
+    ouro/ouro_grain13.o \
+    ouro/ouro_grain11.o \
+    ouro/ouro_grain10.o \
+    ouro/ouro_grain9.o \
+    ouro/ouro_grain8.o \
+    ouro/ouro_grain7.o \
+    ouro/ouro_grain6.o \
+    ouro/ouro_grain5.o \
+    ouro/ouro_grain4.o \
+    ouro/ouro_grain3.o \
+    ouro/ouro_grain2.o \
+    ouro/ouro_grain1.o \
+    ouro/ouro_hqdn4.o \
+    ouro/ouro_lut256.o \
+    ouro/ouro_join4.o \
+    ouro/ouro_split4.o \
+    ouro/ouro_join3.o \
+    ouro/ouro_split3.o \
+    ouro/ouro_colorbalance.o \
+    ouro/ouro_median7.o \
+    ouro/ouro_median5.o \
+    ouro/ouro_median3.o \
+    ouro/ouro_deband8.o \
     ouro/ouro_perspective.o \
     ouro/ouro_rotate1.o \
     ouro/ouro_huesat3.o \
@@ -89,6 +121,16 @@ OBJS-$(ARCH_AARCH64) += ouro/ouro_deband8.o \
     ouro/ouros_lut_planar_8bits.o \
     ouro/ouros_negate8.o
 OBJS-$(ARCH_X86_64) += ouro/x86/pick.o \
+    ouro/x86/ouro_blend10_avx2.o ouro/x86/ouro_blend10_any.o \
+    ouro/x86/ouro_hqdn4_avx2.o ouro/x86/ouro_hqdn4_any.o \
+    ouro/x86/ouro_join4_avx2.o ouro/x86/ouro_join4_any.o \
+    ouro/x86/ouro_split4_avx2.o ouro/x86/ouro_split4_any.o \
+    ouro/x86/ouro_join3_avx2.o ouro/x86/ouro_join3_any.o \
+    ouro/x86/ouro_split3_avx2.o ouro/x86/ouro_split3_any.o \
+    ouro/x86/ouro_colorbalance_avx2.o ouro/x86/ouro_colorbalance_any.o \
+    ouro/x86/ouro_median7_avx2.o ouro/x86/ouro_median7_any.o \
+    ouro/x86/ouro_median5_avx2.o ouro/x86/ouro_median5_any.o \
+    ouro/x86/ouro_median3_avx2.o ouro/x86/ouro_median3_any.o \
     ouro/x86/ouro_deband8_avx2.o ouro/x86/ouro_deband8_any.o \
     ouro/x86/ouro_perspective_avx2.o ouro/x86/ouro_perspective_any.o \
     ouro/x86/ouro_rotate1_avx2.o ouro/x86/ouro_rotate1_any.o \

@@ -18,6 +18,9 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#define OURO_X86 1 /* its loops are there for x86-64, too */
+#include "libavfilter/ouro/ouro.h"
+
 #include "libavutil/opt.h"
 #include "libavutil/pixdesc.h"
 #include "avfilter.h"
@@ -357,6 +360,50 @@ static int color_balance16(AVFilterContext *ctx, void *arg, int jobnr, int nb_jo
     return 0;
 }
 
+#ifdef OURO_LOOPS
+#include "ouro/ouro_colorbalance.h"
+#include "ouro/ouro_pixels.h"
+
+static int color_balance8_ouro(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
+{
+    ColorBalanceContext *s = ctx->priv;
+    ThreadData *td = arg;
+    AVFrame *in = td->in, *out = td->out;
+    const int start = ff_slice_pos(out->height, jobnr, nb_jobs), end = ff_slice_pos(out->height, jobnr + 1, nb_jobs), w = out->width;
+    const int planar = av_pix_fmt_desc_get(out->format)->flags & AV_PIX_FMT_FLAG_PLANAR, step = s->step;
+    const float set[9] = { s->cyan_red.shadows,      s->cyan_red.midtones,      s->cyan_red.highlights,
+                           s->magenta_green.shadows, s->magenta_green.midtones, s->magenta_green.highlights,
+                           s->yellow_blue.shadows,   s->yellow_blue.midtones,   s->yellow_blue.highlights };
+    uint32_t bits[9];
+    OuroRows from, to;
+
+    if (s->preserve_lightness || s->max != 255 || !planar && step != 3 && step != 4)
+        return planar ? color_balance8_p(ctx, arg, jobnr, nb_jobs) : color_balance8(ctx, arg, jobnr, nb_jobs);
+    memcpy(bits, set, sizeof(bits));
+
+    for (int y = start; y < end; y++)
+        for (int x = 0; x < w; x += OURO_PIXELS) {
+            const int n = FFMIN(OURO_PIXELS, w - x);
+            if (planar) {
+                ouro_colorbalance(in->data[2] + y * (ptrdiff_t)in->linesize[2] + x, n, in->data[0] + y * (ptrdiff_t)in->linesize[0] + x, n,
+                                  in->data[1] + y * (ptrdiff_t)in->linesize[1] + x, n, bits, 9, to.row[2], n, to.row[0], n, to.row[1], n);
+                for (int p = 0; p < 3; p++)
+                    memcpy(out->data[p] + y * (ptrdiff_t)out->linesize[p] + x, to.row[p], n);
+                if (in != out && out->linesize[3])
+                    memcpy(out->data[3] + y * (ptrdiff_t)out->linesize[3] + x, in->data[3] + y * (ptrdiff_t)in->linesize[3] + x, n);
+            } else {
+                const int r = s->rgba_map[R], g = s->rgba_map[G], b = s->rgba_map[B];
+                ouro_split(&from, in->data[0] + y * (ptrdiff_t)in->linesize[0] + x * step, step, n);
+                ouro_colorbalance(from.row[r], n, from.row[g], n, from.row[b], n, bits, 9, to.row[r], n, to.row[g], n, to.row[b], n);
+                if (step == 4)
+                    memcpy(to.row[6 - r - g - b], from.row[6 - r - g - b], n);
+                ouro_join(out->data[0] + y * (ptrdiff_t)out->linesize[0] + x * step, &to, step, n);
+            }
+        }
+    return 0;
+}
+#endif
+
 static int config_output(AVFilterLink *outlink)
 {
     AVFilterContext *ctx = outlink->src;
@@ -378,6 +425,11 @@ static int config_output(AVFilterLink *outlink)
     } else {
         s->color_balance = color_balance16;
     }
+
+#ifdef OURO_LOOPS
+    if (max == 255)
+        s->color_balance = color_balance8_ouro;
+#endif
 
     ff_fill_rgba_map(s->rgba_map, outlink->format);
     s->step = av_get_padded_bits_per_pixel(desc) >> 3;

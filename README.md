@@ -8,9 +8,15 @@
 
 | filter | FFmpeg 9.0.2 | this fork | times as fast |
 |---|---:|---:|---:|
+| removegrain=2 | 3830 ms | 113 ms | 33.9 |
+| median (3x3) | 3196 ms | 118 ms | 27.1 |
+| median=2 (5x5) | 3126 ms | 173 ms | 18.1 |
+| minterpolate=mi_mode=blend | 1956 ms | 191 ms | 10.2 |
+| median=3 (7x7) | 3085 ms | 320 ms | 9.6 |
 | chromanr | 4968 ms | 661 ms | 7.5 |
 | vmafmotion | 1686 ms | 226 ms | 7.5 |
 | tmedian | 797 ms | 129 ms | 6.2 |
+| removegrain=8 | 755 ms | 128 ms | 5.9 |
 | amplify | 727 ms | 130 ms | 5.6 |
 | drawgrid=w=40:h=40 | 841 ms | 158 ms | 5.3 |
 | bitplanenoise | 628 ms | 121 ms | 5.2 |
@@ -24,11 +30,13 @@
 | yadif | 682 ms | 205 ms | 3.3 |
 | gradfun | 1162 ms | 360 ms | 3.2 |
 | kerndeint | 576 ms | 184 ms | 3.1 |
+| colortemperature=5000, rgb24 | 440 ms | 143 ms | 3.1 |
 | blurdetect | 4608 ms | 1580 ms | 2.9 |
 | huesaturation | 736 ms | 262 ms | 2.8 |
 | colorchannelmixer | 342 ms | 134 ms | 2.6 |
 | tmidequalizer | 1332 ms | 533 ms | 2.5 |
 | unsharp | 393 ms | 158 ms | 2.5 |
+| colorbalance=.3, rgb24 | 724 ms | 298 ms | 2.4 |
 | normalize | 1756 ms | 759 ms | 2.3 |
 | thistogram | 751 ms | 327 ms | 2.3 |
 | deflate | 257 ms | 113 ms | 2.3 |
@@ -38,6 +46,7 @@
 | rotate=.3 | 770 ms | 390 ms | 2.0 |
 | chromakey | 1573 ms | 842 ms | 1.9 |
 | photosensitivity | 529 ms | 279 ms | 1.9 |
+| hqdn3d | 1229 ms | 639 ms | 1.9 |
 | kirsch | 291 ms | 160 ms | 1.8 |
 | tinterlace | 312 ms | 174 ms | 1.8 |
 | dedot | 382 ms | 221 ms | 1.7 |
@@ -48,6 +57,7 @@
 | tmix | 211 ms | 138 ms | 1.5 |
 | siti | 4481 ms | 3022 ms | 1.5 |
 | deflicker | 404 ms | 274 ms | 1.5 |
+| colorlevels=rimin=.1, rgb24 | 213 ms | 142 ms | 1.5 |
 | tlut2 | 167 ms | 117 ms | 1.4 |
 | rgbashift | 205 ms | 146 ms | 1.4 |
 | lutrgb | 183 ms | 130 ms | 1.4 |
@@ -88,18 +98,24 @@ Whole runs on ten seconds of 1080i, Apple M3 Pro, on a computer that did other w
 
 | filter | FFmpeg 9.0.2 | this fork | times as fast |
 |---|---:|---:|---:|
+| median (3x3) | 672 ms | 26 ms | 25.8 |
+| median=2 (5x5) | 653 ms | 28 ms | 23.3 |
 | tmedian=radius=3 | 717 ms | 32 ms | 22.3 |
 | tmedian=radius=2 | 391 ms | 29 ms | 13.6 |
+| median=3 (7x7) | 648 ms | 62 ms | 10.5 |
+| minterpolate=mi_mode=blend | 361 ms | 39 ms | 9.3 |
 | drawgrid=w=40:h=40 | 189 ms | 25 ms | 7.6 |
 | tmedian | 194 ms | 26 ms | 7.4 |
 | vmafmotion | 317 ms | 47 ms | 6.7 |
 | huesaturation=20:.3 | 203 ms | 50 ms | 4.1 |
 | dilation | 107 ms | 27 ms | 4.0 |
 | erosion | 107 ms | 27 ms | 4.0 |
+| colorbalance=.3, rgb24 | 369 ms | 93 ms | 4.0 |
 | unsharp=5:5:1:5:5:1 | 139 ms | 37 ms | 3.8 |
 | rotate=.3 | 220 ms | 76 ms | 2.9 |
 | unsharp | 101 ms | 36 ms | 2.8 |
 | drawbox=20:20:600:400:red@.5 | 48 ms | 18 ms | 2.7 |
+| colortemperature=5000, rgb24 | 119 ms | 44 ms | 2.7 |
 | inflate | 67 ms | 26 ms | 2.6 |
 | deflate | 68 ms | 27 ms | 2.5 |
 | unsharp=3:3:1 | 80 ms | 33 ms | 2.4 |
@@ -109,10 +125,12 @@ Whole runs on ten seconds of 1080i, Apple M3 Pro, on a computer that did other w
 | deband | 128 ms | 77 ms | 1.7 |
 | colormatrix=bt601:bt709 | 39 ms | 24 ms | 1.6 |
 | perspective | 137 ms | 89 ms | 1.5 |
+| colorlevels=rimin=.1, rgb24 | 64 ms | 44 ms | 1.5 |
 | chromashift=cbh=5:crv=-3 | 27 ms | 21 ms | 1.3 |
 | edgedetect | 940 ms | 750 ms | 1.3 |
 | blurdetect | 1123 ms | 943 ms | 1.2 |
 | lumakey | 37 ms | 34 ms | 1.1 |
+| hqdn3d | 186 ms | 164 ms | 1.1 |
 | bitplanenoise=3:1 | 172 ms | 182 ms | 0.9 |
 
 Whole runs on 144 raw frames of 1280x720, AMD Ryzen 7 5700X. Fewer filters gain there, for FFmpeg has code tuned by hand
