@@ -28,13 +28,17 @@
 | bitplanenoise | 628 ms | 121 ms | 5.2 |
 | dilation | 682 ms | 133 ms | 5.1 |
 | erosion | 701 ms | 138 ms | 5.1 |
+| hqx=2 | 3635 ms | 747 ms | 4.9 |
 | shear | 546 ms | 119 ms | 4.6 |
+| hqx=3 | 4560 ms | 1006 ms | 4.5 |
 | atadenoise | 777 ms | 185 ms | 4.2 |
 | edgedetect | 4952 ms | 1244 ms | 4.0 |
 | gblur=10:steps=3 | 1489 ms | 373 ms | 4.0 |
 | cas=.5 | 731 ms | 186 ms | 3.9 |
 | guided=mode=fast | 658 ms | 170 ms | 3.9 |
 | w3fdif | 982 ms | 258 ms | 3.8 |
+| hqx=4 | 6413 ms | 1672 ms | 3.8 |
+| xbr=2 | 4452 ms | 1210 ms | 3.7 |
 | avgblur | 517 ms | 152 ms | 3.4 |
 | yadif | 682 ms | 205 ms | 3.3 |
 | cas=.5, yuv420p10 | 798 ms | 243 ms | 3.3 |
@@ -42,6 +46,7 @@
 | dctdnoiz=s=5, rgb24, 40 frames | 6376 ms | 1998 ms | 3.2 |
 | kerndeint | 576 ms | 184 ms | 3.1 |
 | colortemperature=5000, rgb24 | 440 ms | 143 ms | 3.1 |
+| xbr=3 | 4828 ms | 1636 ms | 3.0 |
 | blurdetect | 4608 ms | 1580 ms | 2.9 |
 | huesaturation | 736 ms | 262 ms | 2.8 |
 | gblur | 737 ms | 268 ms | 2.8 |
@@ -54,6 +59,7 @@
 | thistogram | 751 ms | 327 ms | 2.3 |
 | deflate | 257 ms | 113 ms | 2.3 |
 | inflate | 283 ms | 129 ms | 2.2 |
+| xbr=4 | 4627 ms | 2083 ms | 2.2 |
 | entropy | 655 ms | 306 ms | 2.1 |
 | lut3d (17x17x17), rgb24 | 1133 ms | 529 ms | 2.1 |
 | estdif | 8022 ms | 4039 ms | 2.0 |
@@ -129,7 +135,10 @@ Whole runs on ten seconds of 1080i, Apple M3 Pro, on a computer that did other w
 | tmedian | 194 ms | 26 ms | 7.4 |
 | vmafmotion | 317 ms | 47 ms | 6.7 |
 | nlmeans | 21044 ms | 3987 ms | 5.3 |
+| hqx=3 | 1496 ms | 324 ms | 4.6 |
+| hqx=4 | 2071 ms | 463 ms | 4.5 |
 | huesaturation=20:.3 | 203 ms | 50 ms | 4.1 |
+| hqx=2 | 1067 ms | 262 ms | 4.1 |
 | dilation | 107 ms | 27 ms | 4.0 |
 | erosion | 107 ms | 27 ms | 4.0 |
 | colorbalance=.3, rgb24 | 369 ms | 93 ms | 4.0 |
@@ -145,6 +154,8 @@ Whole runs on ten seconds of 1080i, Apple M3 Pro, on a computer that did other w
 | drawbox=20:20:600:400:red@.5 | 48 ms | 18 ms | 2.7 |
 | colortemperature=5000, rgb24 | 119 ms | 44 ms | 2.7 |
 | cas=.5, yuv420p10 | 231 ms | 86 ms | 2.7 |
+| xbr=2 | 1507 ms | 555 ms | 2.7 |
+| xbr=3 | 1747 ms | 646 ms | 2.7 |
 | inflate | 67 ms | 26 ms | 2.6 |
 | deflate | 68 ms | 27 ms | 2.5 |
 | histeq, rgb24 | 605 ms | 245 ms | 2.5 |
@@ -154,6 +165,7 @@ Whole runs on ten seconds of 1080i, Apple M3 Pro, on a computer that did other w
 | unsharp=3:3:1 | 80 ms | 33 ms | 2.4 |
 | normalize | 300 ms | 134 ms | 2.3 |
 | bitplanenoise | 76 ms | 35 ms | 2.2 |
+| xbr=4 | 1646 ms | 842 ms | 2.0 |
 | rgbashift=rh=5:gv=-3 | 57 ms | 31 ms | 1.8 |
 | deband | 128 ms | 77 ms | 1.7 |
 | colormatrix=bt601:bt709 | 39 ms | 24 ms | 1.6 |

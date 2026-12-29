@@ -31,7 +31,19 @@ OBJS-$(HAVE_LIBC_MSVCRT)                     += file_open.o
 OBJS-$(HAVE_THREADS)                         += pthread.o
 
 # loops in Ouro, see ouro/README.md
-OBJS-$(ARCH_AARCH64) += ouro/ouro_mesad.o \
+OBJS-$(ARCH_AARCH64) += ouro/ouro_hqmix2.o \
+    ouro/ouro_hqmix1.o \
+    ouro/ouro_hqindex.o \
+    ouro/ouro_hqflag.o \
+    ouro/ouro_xbrule3.o \
+    ouro/ouro_xbmix4.o \
+    ouro/ouro_xbmix3.o \
+    ouro/ouro_xbmix2.o \
+    ouro/ouro_xbrule.o \
+    ouro/ouro_xbcell.o \
+    ouro/ouro_xbdiff.o \
+    ouro/ouro_xbyuv.o \
+    ouro/ouro_mesad.o \
     ouro/ouro_mipick.o \
     ouro/ouro_miend.o \
     ouro/ouro_michroma.o \
@@ -164,6 +176,18 @@ OBJS-$(ARCH_AARCH64) += ouro/ouro_mesad.o \
     ouro/ouros_lut_planar_8bits.o \
     ouro/ouros_negate8.o
 OBJS-$(ARCH_X86_64) += ouro/x86/pick.o \
+    ouro/x86/ouro_hqmix2_avx2.o ouro/x86/ouro_hqmix2_any.o \
+    ouro/x86/ouro_hqmix1_avx2.o ouro/x86/ouro_hqmix1_any.o \
+    ouro/x86/ouro_hqindex_avx2.o ouro/x86/ouro_hqindex_any.o \
+    ouro/x86/ouro_hqflag_avx2.o ouro/x86/ouro_hqflag_any.o \
+    ouro/x86/ouro_xbrule3_avx2.o ouro/x86/ouro_xbrule3_any.o \
+    ouro/x86/ouro_xbmix4_avx2.o ouro/x86/ouro_xbmix4_any.o \
+    ouro/x86/ouro_xbmix3_avx2.o ouro/x86/ouro_xbmix3_any.o \
+    ouro/x86/ouro_xbmix2_avx2.o ouro/x86/ouro_xbmix2_any.o \
+    ouro/x86/ouro_xbrule_avx2.o ouro/x86/ouro_xbrule_any.o \
+    ouro/x86/ouro_xbcell_avx2.o ouro/x86/ouro_xbcell_any.o \
+    ouro/x86/ouro_xbdiff_avx2.o ouro/x86/ouro_xbdiff_any.o \
+    ouro/x86/ouro_xbyuv_avx2.o ouro/x86/ouro_xbyuv_any.o \
     ouro/x86/ouro_mesad_avx2.o ouro/x86/ouro_mesad_any.o \
     ouro/x86/ouro_mipick_avx2.o ouro/x86/ouro_mipick_any.o \
     ouro/x86/ouro_miend_avx2.o ouro/x86/ouro_miend_any.o \

@@ -1,8 +1,8 @@
 # Faster loops for the video filters
 
-FFmpeg 9.0.2 with the hot loops of about 78 source files of video filters written again: 130 loops in Ouro, a small language for finding fast programs, the others in C with NEON. Same pictures, less time.
+FFmpeg 9.0.2 with the hot loops of about 80 source files of video filters written again: 142 loops in Ouro, a small language for finding fast programs, the others in C with NEON. Same pictures, less time.
 
-**On arm64 Macs, and 71 of the loops on x86-64 Linux.** Everywhere else, and with `--extra-cflags=-DNO_OURO_LOOPS`, FFmpeg's own lines are compiled as they were. No line of FFmpeg was taken out: every change stands between `#ifdef OURO_LOOPS`, which [ouro.h](ouro.h) sets.
+**On arm64 Macs, and 83 of the loops on x86-64 Linux.** Everywhere else, and with `--extra-cflags=-DNO_OURO_LOOPS`, FFmpeg's own lines are compiled as they were. No line of FFmpeg was taken out: every change stands between `#ifdef OURO_LOOPS`, which [ouro.h](ouro.h) sets.
 
 - `NAME.S` is the machine code for arm64 that Ouro made of a loop, `NAME.h` how it is called and what it counts on.
 - `x86/` has each loop twice, made by clang out of what Ouro wrote: for AVX2 and for any x86-64. [x86/pick.c](x86/pick.c) asks which the chip can run.
@@ -14,8 +14,8 @@ As ever: `./configure && make`. Nothing else is needed, the machine code lies he
 
 ## Checked
 
-- 288 settings of the filters on 7 kinds of input, against FFmpeg 9.0.2: the same pictures and messages in all 1,993 cases that FFmpeg accepts; the other 23 it refuses itself.
-- FFmpeg's own tests, those that need no samples and five for yadif: 2,860 on an arm64 Mac, none failed, with the loops and with `NO_OURO_LOOPS`. On x86-64 Linux with gcc: 2,854, none failed, with AVX2 and with `CPUFLAGS=0`, which takes the code for any chip. The 1,993 comparisons were made there both ways, too.
+- 300 settings of the filters on 7 kinds of input, against FFmpeg 9.0.2: the same pictures and messages in all 2,077 cases that FFmpeg accepts; the other 23 it refuses itself.
+- FFmpeg's own tests, those that need no samples and five for yadif: 2,860 on an arm64 Mac, none failed, with the loops and with `NO_OURO_LOOPS`. On x86-64 Linux with gcc: 2,854, none failed, with AVX2 and with `CPUFLAGS=0`, which takes the code for any chip. The 2,077 comparisons were made there both ways, too.
 - One of these tests, `fate-source`, lists the source files without FFmpeg's text at their top. The files of this folder are on its list now (`tests/ref/fate/source`).
 - The loops in Ouro ran on rows that end right before a closed page, for every length up to 1200, or blocks of many sizes: none touches anything outside of what its caller hands it.
 - Not checked: long runs, other Macs than an M3 Pro, other x86-64 chips than an AMD Ryzen 7 5700X.
@@ -48,13 +48,17 @@ Whole runs of `ffmpeg -i clip.mpg -vf FILTER -f null -` on ten seconds of 1080i,
 | bitplanenoise | 628 ms | 121 ms | 5.2 |
 | dilation | 682 ms | 133 ms | 5.1 |
 | erosion | 701 ms | 138 ms | 5.1 |
+| hqx=2 | 3635 ms | 747 ms | 4.9 |
 | shear | 546 ms | 119 ms | 4.6 |
+| hqx=3 | 4560 ms | 1006 ms | 4.5 |
 | atadenoise | 777 ms | 185 ms | 4.2 |
 | edgedetect | 4952 ms | 1244 ms | 4.0 |
 | gblur=10:steps=3 | 1489 ms | 373 ms | 4.0 |
 | cas=.5 | 731 ms | 186 ms | 3.9 |
 | guided=mode=fast | 658 ms | 170 ms | 3.9 |
 | w3fdif | 982 ms | 258 ms | 3.8 |
+| hqx=4 | 6413 ms | 1672 ms | 3.8 |
+| xbr=2 | 4452 ms | 1210 ms | 3.7 |
 | avgblur | 517 ms | 152 ms | 3.4 |
 | yadif | 682 ms | 205 ms | 3.3 |
 | cas=.5, yuv420p10 | 798 ms | 243 ms | 3.3 |
@@ -62,6 +66,7 @@ Whole runs of `ffmpeg -i clip.mpg -vf FILTER -f null -` on ten seconds of 1080i,
 | dctdnoiz=s=5, rgb24, 40 frames | 6376 ms | 1998 ms | 3.2 |
 | kerndeint | 576 ms | 184 ms | 3.1 |
 | colortemperature=5000, rgb24 | 440 ms | 143 ms | 3.1 |
+| xbr=3 | 4828 ms | 1636 ms | 3.0 |
 | blurdetect | 4608 ms | 1580 ms | 2.9 |
 | huesaturation | 736 ms | 262 ms | 2.8 |
 | gblur | 737 ms | 268 ms | 2.8 |
@@ -74,6 +79,7 @@ Whole runs of `ffmpeg -i clip.mpg -vf FILTER -f null -` on ten seconds of 1080i,
 | thistogram | 751 ms | 327 ms | 2.3 |
 | deflate | 257 ms | 113 ms | 2.3 |
 | inflate | 283 ms | 129 ms | 2.2 |
+| xbr=4 | 4627 ms | 2083 ms | 2.2 |
 | entropy | 655 ms | 306 ms | 2.1 |
 | lut3d (17x17x17), rgb24 | 1133 ms | 529 ms | 2.1 |
 | estdif | 8022 ms | 4039 ms | 2.0 |
@@ -142,7 +148,10 @@ Under 1.1, so no gain worth the name on this clip: chromashift, hue, freezedetec
 | tmedian | 194 ms | 26 ms | 7.4 |
 | vmafmotion | 317 ms | 47 ms | 6.7 |
 | nlmeans | 21044 ms | 3987 ms | 5.3 |
+| hqx=3 | 1496 ms | 324 ms | 4.6 |
+| hqx=4 | 2071 ms | 463 ms | 4.5 |
 | huesaturation=20:.3 | 203 ms | 50 ms | 4.1 |
+| hqx=2 | 1067 ms | 262 ms | 4.1 |
 | dilation | 107 ms | 27 ms | 4.0 |
 | erosion | 107 ms | 27 ms | 4.0 |
 | colorbalance=.3, rgb24 | 369 ms | 93 ms | 4.0 |
@@ -158,6 +167,8 @@ Under 1.1, so no gain worth the name on this clip: chromashift, hue, freezedetec
 | drawbox=20:20:600:400:red@.5 | 48 ms | 18 ms | 2.7 |
 | colortemperature=5000, rgb24 | 119 ms | 44 ms | 2.7 |
 | cas=.5, yuv420p10 | 231 ms | 86 ms | 2.7 |
+| xbr=2 | 1507 ms | 555 ms | 2.7 |
+| xbr=3 | 1747 ms | 646 ms | 2.7 |
 | inflate | 67 ms | 26 ms | 2.6 |
 | deflate | 68 ms | 27 ms | 2.5 |
 | histeq, rgb24 | 605 ms | 245 ms | 2.5 |
@@ -167,6 +178,7 @@ Under 1.1, so no gain worth the name on this clip: chromashift, hue, freezedetec
 | unsharp=3:3:1 | 80 ms | 33 ms | 2.4 |
 | normalize | 300 ms | 134 ms | 2.3 |
 | bitplanenoise | 76 ms | 35 ms | 2.2 |
+| xbr=4 | 1646 ms | 842 ms | 2.0 |
 | rgbashift=rh=5:gv=-3 | 57 ms | 31 ms | 1.8 |
 | deband | 128 ms | 77 ms | 1.7 |
 | colormatrix=bt601:bt709 | 39 ms | 24 ms | 1.6 |

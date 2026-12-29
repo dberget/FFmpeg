@@ -27,11 +27,24 @@
  * @see http://blog.pkh.me/p/19-butchering-hqx-scaling-filters.html
  */
 
+#define OURO_X86 1 /* its loops are there for x86-64, too */
+#include "libavfilter/ouro/ouro.h"
+
 #include "libavutil/opt.h"
 #include "libavutil/avassert.h"
+#ifdef OURO_LOOPS
+#include "libavutil/mem.h"
+#endif
 #include "libavutil/pixdesc.h"
 #include "filters.h"
 #include "video.h"
+#ifdef OURO_LOOPS
+#include "ouro/ouro_hqflag.h"
+#include "ouro/ouro_hqindex.h"
+#include "ouro/ouro_hqmix1.h"
+#include "ouro/ouro_hqmix2.h"
+#include "ouro/ouro_xbyuv.h"
+#endif
 
 typedef int (*hqxfunc_t)(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs);
 
@@ -40,6 +53,9 @@ typedef struct HQXContext {
     int n;
     hqxfunc_t func;
     uint32_t rgbtoyuv[1<<24];
+#ifdef OURO_LOOPS
+    uint32_t ouro[8][4096];
+#endif
 } HQXContext;
 
 typedef struct ThreadData {
@@ -451,9 +467,198 @@ static av_always_inline void hqx_filter(const ThreadData *td, int jobnr, int nb_
     }
 }
 
+#ifdef OURO_LOOPS
+/* However many questions the functions above ask, what they give is a mean of the pixel and of three beside it, in sixteenths, and how much of each
+ * hangs on 12 answers alone: which of its 8 neighbours are unlike it, and which of the four beside it are unlike each other. So the functions are asked
+ * once for all 4096 patterns, and what they say is kept. */
+#define OURO_PAD 4
+
+/* where the pixels of a corner stand among the n x n, two for each table; corners: above left, above right, below left, below right */
+static void hqx_place_ouro(int n, int corner, int pair, int *a, int *b)
+{
+    const int right = corner & 1, low = corner >> 1;
+
+    if (n == 2) {
+        *a = *b = low * 2 + right;
+    } else if (n == 3) {
+        static const uint8_t second[4] = { 1, 5, 3, 7 };
+        *a = low * 6 + right * 2;
+        *b = second[corner];
+    } else {
+        *a = (low * 2 + pair) * 4 + right * 2;
+        *b = *a + 1;
+    }
+}
+
+static void hqx_table_ouro(HQXContext *hqx)
+{
+    /* the neighbours that may be asked for at the corners, above or below, and at the left or right */
+    static const uint16_t hot[3] = { 1 << 0 | 1 << 2 | 1 << 6 | 1 << 8, 1 << 1 | 1 << 7, 1 << 3 | 1 << 5 };
+    const int n = hqx->n;
+
+    memset(hqx->ouro, 0, sizeof(hqx->ouro));
+    for (int unlike = 0; unlike < 16; unlike++) {
+        uint32_t r2y[9] = { 0 };
+
+        /* four colours of which just those are unlike each other that shall be: all are tried */
+        for (int c = 0; c < 256; c++) {
+            const int y1 = (c & 3) * 30, y5 = (c >> 2 & 3) * 30, y7 = (c >> 4 & 3) * 30, y3 = (c >> 6) * 30;
+            if (((abs(y1 - y5) > 48) | (abs(y7 - y3) > 48) << 1 | (abs(y3 - y1) > 48) << 2 | (abs(y5 - y7) > 48) << 3) == unlike) {
+                r2y[1] = y1 << 16;
+                r2y[5] = y5 << 16;
+                r2y[7] = y7 << 16;
+                r2y[3] = y3 << 16;
+                break;
+            }
+        }
+        for (int k = 0; k < 256; k++)
+            for (int j = 0; j < 3; j++) {
+                uint32_t w[9], out[16] = { 0 };
+
+                /* the lower bits say which pixel it is, and the upper ones are 16 for those asked for: so their weight comes out there */
+                for (int i = 0; i < 9; i++)
+                    w[i] = (hot[j] >> i & 1) * 0x10000000u + i;
+                if (n == 2) {
+                    out[0] = hq2x_interp_1x1(r2y, k, w, 0,1,2,3,4,5,6,7,8);
+                    out[1] = hq2x_interp_1x1(r2y, k, w, 2,1,0,5,4,3,8,7,6);
+                    out[2] = hq2x_interp_1x1(r2y, k, w, 6,7,8,3,4,5,0,1,2);
+                    out[3] = hq2x_interp_1x1(r2y, k, w, 8,7,6,5,4,3,2,1,0);
+                } else if (n == 3) {
+                    hq3x_interp_2x1(out,     3, r2y, k, w, 0,1, 0,1,2,3,4,5,6,7,8, 0);
+                    hq3x_interp_2x1(out + 1, 3, r2y, k, w, 1,3, 2,5,8,1,4,7,0,3,6, 1);
+                    hq3x_interp_2x1(out + 3, 3, r2y, k, w, 2,0, 6,3,0,7,4,1,8,5,2, 1);
+                    hq3x_interp_2x1(out + 4, 3, r2y, k, w, 3,2, 8,7,6,5,4,3,2,1,0, 0);
+                } else {
+                    hq4x_interp_2x2(out,      4, r2y, k, w, 0,1,2,3, 0,1,2,3,4,5,6,7,8);
+                    hq4x_interp_2x2(out + 2,  4, r2y, k, w, 1,0,3,2, 2,1,0,5,4,3,8,7,6);
+                    hq4x_interp_2x2(out + 8,  4, r2y, k, w, 2,3,0,1, 6,7,8,3,4,5,0,1,2);
+                    hq4x_interp_2x2(out + 10, 4, r2y, k, w, 3,2,1,0, 8,7,6,5,4,3,2,1,0);
+                }
+                for (int corner = 0; corner < 4; corner++)
+                    for (int pair = 0; pair < 1 + (n == 4); pair++) {
+                        int a, b;
+                        hqx_place_ouro(n, corner, pair, &a, &b);
+                        hqx->ouro[corner * 2 + pair][unlike << 8 | k] |= (out[a] >> 24 | (out[b] >> 24) << 15) << 5 * j;
+                    }
+            }
+    }
+}
+
+typedef struct OuroHqx {
+    uint32_t *pixels;   /* 4 rows, with OURO_PAD more at both ends, which are what stands at the edge */
+    uint8_t  *yuv;      /* 4 rows of 3 */
+    uint8_t  *unlike;   /* 4 rows for each of 4 ways: whether a pixel is unlike that at the right, below, below to the right; and the one at its right unlike that below */
+    int width, height, line, whole; /* whole: the width up to a multiple of 32 */
+} OuroHqx;
+
+static void hqx_pixels_ouro(const OuroHqx *t, const AVFrame *in, int y)
+{
+    uint32_t *to = t->pixels + (y & 3) * t->line;
+    const int32_t line = t->line;
+
+    memcpy(to + OURO_PAD, in->data[0] + av_clip(y, 0, t->height - 1) * (ptrdiff_t)in->linesize[0], t->width * sizeof(*to));
+    for (int x = 0; x < OURO_PAD; x++) {
+        to[x] = to[OURO_PAD];
+        to[OURO_PAD + t->width + x] = to[OURO_PAD + t->width - 1];
+    }
+    ouro_xbyuv(to, line, t->pixels + ((y - 1) & 3) * line, line, t->yuv + ((y - 1) & 3) * 3 * line, 3 * line, &line, 1, t->yuv + (y & 3) * 3 * line, 3 * line);
+}
+
+static void hqx_unlike_ouro(const OuroHqx *t, int y)
+{
+    static const uint8_t ways[4][3] = { { 0, 1, 0 }, { 0, 0, 1 }, { 0, 1, 1 }, { 1, 0, 1 } };
+    const int32_t set[2] = { t->line, t->whole + 1 };
+
+    for (int k = 0; k < 4; k++)
+        ouro_hqflag(t->yuv + (y & 3) * 3 * t->line + OURO_PAD - 1 + ways[k][0], 2 * t->line + set[1],
+                    t->yuv + ((y + ways[k][2]) & 3) * 3 * t->line + OURO_PAD - 1 + ways[k][1], 2 * t->line + set[1],
+                    set, 2, t->unlike + (k * 4 + (y & 3)) * t->line, set[1]);
+}
+
+static int hqx_rows_ouro(AVFilterContext *ctx, const ThreadData *td, int jobnr, int nb_jobs, int n)
+{
+    const HQXContext *hqx = ctx->priv;
+    const AVFrame *in = td->in;
+    const int w = in->width, slice_start = ff_slice_pos(in->height, jobnr, nb_jobs), slice_end = ff_slice_pos(in->height, jobnr + 1, nb_jobs);
+    const int line = FFALIGN(w + 2 * OURO_PAD, 32) + 32, whole = FFALIGN(w, 32), nl = td->out->linesize[0] >> 2;
+    uint32_t *room = av_calloc(line, (4 + 3 + 4 + 1 + 16) * sizeof(*room)), *planes, some[32];
+    OuroHqx t = { .pixels = room, .width = w, .height = in->height, .line = line, .whole = whole };
+    uint16_t *index;
+
+    if (!room)
+        return 1;
+    t.yuv    = (uint8_t *)(room + 4 * line);
+    t.unlike = (uint8_t *)(room + 7 * line);
+    index    = (uint16_t *)(room + 11 * line);
+    planes   = room + 12 * line;
+
+    /* what stands above the first row that is read is black */
+    memset(t.yuv + (((slice_start - 2) & 3) * 3 + 1) * line, 128, 2 * line);
+    hqx_pixels_ouro(&t, in, slice_start - 1);
+    hqx_pixels_ouro(&t, in, slice_start);
+    hqx_unlike_ouro(&t, slice_start - 1);
+
+    for (int y = slice_start; y < slice_end; y++) {
+        const uint32_t *c = t.pixels + (y & 3) * line + OURO_PAD;
+        uint32_t *to = (uint32_t *)(td->out->data[0] + y * (ptrdiff_t)td->out->linesize[0] * n);
+
+        hqx_pixels_ouro(&t, in, y + 1);
+        hqx_unlike_ouro(&t, y);
+#define UNLIKE(k, y, x) t.unlike + ((k) * 4 + ((y) & 3)) * line + 1 + (x), whole
+        ouro_hqindex(UNLIKE(2, y - 1, -1), UNLIKE(1, y - 1, 0), UNLIKE(3, y - 1, 0), UNLIKE(0, y, -1), UNLIKE(0, y, 0), UNLIKE(3, y, -1), UNLIKE(1, y, 0), UNLIKE(2, y, 0),
+                     UNLIKE(2, y - 1, 0), UNLIKE(2, y, -1), UNLIKE(3, y - 1, -1), UNLIKE(3, y, 0), index, whole);
+#undef UNLIKE
+        for (int corner = 0; corner < 4; corner++) {
+            const uint32_t *v = t.pixels + ((y + (corner >> 1) * 2 - 1) & 3) * line + OURO_PAD;
+            const int side = (corner & 1) * 2 - 1;
+
+            for (int pair = 0; pair < 1 + (n == 4); pair++) {
+                int a, b;
+                hqx_place_ouro(n, corner, pair, &a, &b);
+                if (n == 2)
+                    ouro_hqmix1(c, whole, v + side, whole, v, whole, c + side, whole, index, whole, hqx->ouro[corner * 2], 4096, planes + a * line, whole, some, 32);
+                else
+                    ouro_hqmix2(c, whole, v + side, whole, v, whole, c + side, whole, index, whole, hqx->ouro[corner * 2 + pair], 4096,
+                                planes + a * line, whole, planes + b * line, whole, some, 32);
+            }
+        }
+
+        for (int k = 0; k < n; k++, to += nl) {
+            const uint32_t *a = planes + k * n * line, *b = a + line, *p = b + line, *q = p + line;
+            if (n == 2)
+                for (int x = 0; x < w; x++) {
+                    to[2 * x]     = a[x];
+                    to[2 * x + 1] = b[x];
+                }
+            else if (n == 3) {
+                if (k == 1)
+                    b = c;
+                for (int x = 0; x < w; x++) {
+                    to[3 * x]     = a[x];
+                    to[3 * x + 1] = b[x];
+                    to[3 * x + 2] = p[x];
+                }
+            } else
+                for (int x = 0; x < w; x++) {
+                    to[4 * x]     = a[x];
+                    to[4 * x + 1] = b[x];
+                    to[4 * x + 2] = p[x];
+                    to[4 * x + 3] = q[x];
+                }
+        }
+    }
+    av_free(room);
+    return 0;
+}
+#define HQX_ROWS_OURO hqx_rows_ouro
+#else
+#define HQX_ROWS_OURO(...) 1
+#endif
+
 #define HQX_FUNC(size) \
 static int hq##size##x(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs) \
 { \
+    if (HQX_ROWS_OURO(ctx, arg, jobnr, nb_jobs, size)) \
     hqx_filter(arg, jobnr, nb_jobs, size); \
     return 0; \
 }
@@ -525,6 +730,9 @@ static av_cold int init(AVFilterContext *ctx)
     }
 
     hqx->func = hqxfuncs[hqx->n - 2];
+#ifdef OURO_LOOPS
+    hqx_table_ouro(hqx);
+#endif
     return 0;
 }
 

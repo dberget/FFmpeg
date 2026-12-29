@@ -28,11 +28,27 @@
  * @see https://github.com/yoyofr/iFBA/blob/master/fba_src/src/intf/video/scalers/xbr.cpp
  */
 
+#define OURO_X86 1 /* its loops are there for x86-64, too */
+#include "libavfilter/ouro/ouro.h"
+
+#ifdef OURO_LOOPS
+#include "libavutil/mem.h"
+#endif
 #include "libavutil/opt.h"
 #include "libavutil/pixdesc.h"
 
 #include "filters.h"
 #include "video.h"
+#ifdef OURO_LOOPS
+#include "ouro/ouro_xbcell.h"
+#include "ouro/ouro_xbdiff.h"
+#include "ouro/ouro_xbmix2.h"
+#include "ouro/ouro_xbmix3.h"
+#include "ouro/ouro_xbmix4.h"
+#include "ouro/ouro_xbrule.h"
+#include "ouro/ouro_xbrule3.h"
+#include "ouro/ouro_xbyuv.h"
+#endif
 
 #define LB_MASK       0x00FEFEFE
 #define RED_BLUE_MASK 0x00FF00FF
@@ -319,9 +335,174 @@ static av_always_inline void xbr_filter(const ThreadData *td, int jobnr, int nb_
     }
 }
 
+#ifdef OURO_LOOPS
+/* What FILT2, FILT3 and FILT4 ask are differences of pixels that stand beside each other, along eight ways. Each is worked out once and kept for the
+ * rows that are still to come (32 pixels at a time, so all rows go on a little behind their end), and so are the sums e and i, which belong to a square of four pixels and serve all four around it: what is e to two of
+ * them is i to the others. The four FILTs of a pixel are one, turned. */
+#define OURO_PAD 4
+
+typedef struct OuroXbr {
+    uint32_t *pixels;   /* 8 rows, with OURO_PAD more at both ends, which are what stands at the edge */
+    uint8_t  *yuv;      /* 8 rows of 3 */
+    uint16_t *diff;     /* 8 ways of 4 rows */
+    int16_t  *cell;     /* 2 rows from the square left of the first pixel on, and those with the other sign */
+    int width, height, line, whole; /* whole: the width up to a multiple of 32 */
+} OuroXbr;
+
+static const int8_t ouro_ways[8][2] = { { 1, 0 }, { 0, 1 }, { 1, 1 }, { -1, 1 }, { 2, 1 }, { -2, 1 }, { 1, 2 }, { -1, 2 } };
+
+static void xbr_pixels_ouro(const OuroXbr *t, const AVFrame *in, int y)
+{
+    uint32_t *to = t->pixels + (y & 7) * t->line;
+    const int32_t line = t->line;
+
+    memcpy(to + OURO_PAD, in->data[0] + av_clip(y, 0, t->height - 1) * (ptrdiff_t)in->linesize[0], t->width * sizeof(*to));
+    for (int x = 0; x < OURO_PAD; x++) {
+        to[x] = to[OURO_PAD];
+        to[OURO_PAD + t->width + x] = to[OURO_PAD + t->width - 1];
+    }
+    ouro_xbyuv(to, line, t->pixels + ((y - 1) & 7) * line, line, t->yuv + ((y - 1) & 7) * 3 * line, 3 * line, &line, 1, t->yuv + (y & 7) * 3 * line, 3 * line);
+}
+
+/* the differences between row y and those under it: of the places from -2 to whole + 1 */
+static void xbr_diffs_ouro(const OuroXbr *t, int y)
+{
+    for (int k = 0; k < 8; k++) {
+        const int dx = ouro_ways[k][0], wide = t->whole + 4;
+        const int a = (y & 7) * t->line, b = ((y + ouro_ways[k][1]) & 7) * t->line, from = OURO_PAD - 2 + FFMAX(-dx, 0), to = OURO_PAD - 2 + FFMAX(dx, 0);
+        const int32_t set[2] = { t->line, wide };
+        ouro_xbdiff(t->yuv + 3 * a + from, 2 * t->line + wide, t->yuv + 3 * b + to, 2 * t->line + wide, t->pixels + a + from, wide,
+                    t->pixels + b + to, wide, set, 2, t->diff + (k * 4 + (y & 3)) * t->line + OURO_PAD - 2, wide);
+    }
+}
+
+/* the difference of the pixels at x0, y0 and x1, y1 from the first one of row y, and then of those beside them */
+static const uint16_t *xbr_pair_ouro(const OuroXbr *t, int y, int x0, int y0, int x1, int y1)
+{
+    int k = 0;
+
+    if (y0 > y1 || y0 == y1 && x0 > x1) {
+        FFSWAP(int, x0, x1);
+        FFSWAP(int, y0, y1);
+    }
+    while (ouro_ways[k][0] != x1 - x0 || ouro_ways[k][1] != y1 - y0)
+        k++;
+    return t->diff + (k * 4 + ((y + y0) & 3)) * t->line + OURO_PAD + FFMIN(x0, x1);
+}
+
+static void xbr_cells_ouro(const OuroXbr *t, int y)
+{
+#define ROW(k, y) (t->diff + ((k) * 4 + ((y) & 3)) * t->line + OURO_PAD - 2)
+    const int n = t->whole + 1;
+    int16_t *to = t->cell + (y & 1) * 2 * t->line;
+
+    ouro_xbcell(ROW(3, y), n + 2, ROW(3, y - 1), n + 2, ROW(3, y + 1), n + 2, ROW(2, y), n + 2, ROW(2, y - 1), n + 2, ROW(2, y + 1), n + 2,
+                to, n, to + t->line, n);
+#undef ROW
+}
+
+static int xbr_rows_ouro(const ThreadData *td, int jobnr, int nb_jobs, int n)
+{
+    const AVFrame *in = td->in;
+    const int w = in->width, slice_start = ff_slice_pos(in->height, jobnr, nb_jobs), slice_end = ff_slice_pos(in->height, jobnr + 1, nb_jobs);
+    const int line = FFALIGN(w + 2 * OURO_PAD, 32) + 32, whole = FFALIGN(w, 32), nl = td->out->linesize[0] >> 2;
+    uint32_t *room = av_calloc(line, (8 + 6 + 16 + 2 + 1 + 16) * sizeof(*room)), *planes;
+    OuroXbr t = { .pixels = room, .width = w, .height = in->height, .line = line, .whole = whole };
+    uint16_t *rule, some[32];
+
+    if (!room)
+        return 1;
+    t.yuv = (uint8_t *)(room + 8 * line);
+    t.diff = (uint16_t *)(room + 14 * line);
+    t.cell = (int16_t *)(room + 30 * line);
+    rule = (uint16_t *)(room + 32 * line);
+    planes = room + 33 * line;
+
+    /* what stands above the first row that is read is black */
+    memset(t.yuv + (((slice_start - 3) & 7) * 3 + 1) * line, 128, 2 * line);
+    /* the first row asks for differences from two rows above it on, and each row of them for pixels down to two below */
+    xbr_pixels_ouro(&t, in, slice_start - 2);
+    xbr_pixels_ouro(&t, in, slice_start - 1);
+    for (int y = slice_start - 2; y < slice_start + 1; y++) {
+        xbr_pixels_ouro(&t, in, y + 2);
+        xbr_diffs_ouro(&t, y);
+    }
+    xbr_cells_ouro(&t, slice_start - 1);
+
+    for (int y = slice_start; y < slice_end; y++) {
+        uint32_t *E = (uint32_t *)(td->out->data[0] + y * (ptrdiff_t)td->out->linesize[0] * n);
+
+        xbr_pixels_ouro(&t, in, y + 3);
+        xbr_diffs_ouro(&t, y + 1);
+        xbr_cells_ouro(&t, y);
+        for (int k = 0; k < n * n; k++)
+            memcpy(planes + k * line, t.pixels + (y & 7) * line + OURO_PAD, w * sizeof(*planes));
+
+        for (int turn = 0; turn < 4; turn++) {
+            /* where the pixel at x, y of the first FILT stands in this one */
+            const int c = turn == 0 ? 1 : turn == 2 ? -1 : 0, s = turn == 1 ? 1 : turn == 3 ? -1 : 0;
+#define X(x, y) (c * (x) + s * (y))
+#define Y(x, y) (c * (y) - s * (x))
+#define PAIR(x0, y0, x1, y1) xbr_pair_ouro(&t, y, X(x0, y0), Y(x0, y0), X(x1, y1), Y(x1, y1)), whole
+#define PIXEL(x, y1) (t.pixels + ((y + Y(x, y1)) & 7) * line + OURO_PAD + X(x, y1)), whole
+#define PLACE(a, b) (planes + (turn == 0 ? (b) * n + (a) : turn == 1 ? (n - 1 - (a)) * n + (b) : turn == 2 ? (n - 1 - (b)) * n + n - 1 - (a) : (a) * n + n - 1 - (b)) * line), whole
+            const int left = turn == 2 || turn == 3, up = turn == 1 || turn == 2;
+            const int16_t *cell = t.cell + ((y - up) & 1) * 2 * line + (turn & 1) * line + !left;
+
+#define DIFFS cell, whole, PAIR(0, 0, 1, 0), PAIR(0, 0, 0, 1), PAIR(1, 0, 0, -1), PAIR(0, 1, -1, 0), PAIR(0, 0, 1, 1), PAIR(1, 0, 2, 1), PAIR(0, 1, 1, 2), \
+              PAIR(0, 0, -1, 1), PAIR(0, 0, 1, -1), PAIR(-1, 0, -1, 1), PAIR(0, -1, 1, -1), PAIR(1, 0, -1, 1), PAIR(0, 1, 1, -1)
+            if (n == 3)
+                ouro_xbrule3(DIFFS, PAIR(1, 0, 1, -1), PAIR(0, 1, -1, 1), PAIR(1, 0, 2, 0), PAIR(0, 1, 0, 2), rule, whole, some, 32);
+            else
+                ouro_xbrule(DIFFS, rule, whole, some, 32);
+#undef DIFFS
+            if (n == 2)
+                ouro_xbmix2(PLACE(1, 1), PLACE(0, 1), PLACE(1, 0), rule, whole, PIXEL(1, 0), PIXEL(0, 1));
+            else if (n == 3)
+                ouro_xbmix3(PLACE(2, 2), PLACE(1, 2), PLACE(0, 2), PLACE(2, 1), PLACE(2, 0), rule, whole, PIXEL(1, 0), PIXEL(0, 1));
+            else
+                ouro_xbmix4(PLACE(3, 3), PLACE(2, 3), PLACE(3, 2), PLACE(1, 3), PLACE(0, 3), PLACE(2, 2), PLACE(3, 1), PLACE(3, 0), rule, whole, PIXEL(1, 0), PIXEL(0, 1));
+#undef PLACE
+#undef PIXEL
+#undef PAIR
+#undef Y
+#undef X
+        }
+
+        for (int k = 0; k < n; k++, E += nl) {
+            const uint32_t *a = planes + k * n * line, *b = a + line, *p = b + line, *q = p + line;
+            if (n == 2)
+                for (int x = 0; x < w; x++) {
+                    E[2 * x]     = a[x];
+                    E[2 * x + 1] = b[x];
+                }
+            else if (n == 3)
+                for (int x = 0; x < w; x++) {
+                    E[3 * x]     = a[x];
+                    E[3 * x + 1] = b[x];
+                    E[3 * x + 2] = p[x];
+                }
+            else
+                for (int x = 0; x < w; x++) {
+                    E[4 * x]     = a[x];
+                    E[4 * x + 1] = b[x];
+                    E[4 * x + 2] = p[x];
+                    E[4 * x + 3] = q[x];
+                }
+        }
+    }
+    av_free(room);
+    return 0;
+}
+#define XBR_ROWS_OURO xbr_rows_ouro
+#else
+#define XBR_ROWS_OURO(...) 1
+#endif
+
 #define XBR_FUNC(size) \
 static int xbr##size##x(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs) \
 { \
+    if (XBR_ROWS_OURO(arg, jobnr, nb_jobs, size)) \
     xbr_filter(arg, jobnr, nb_jobs, size); \
     return 0; \
 }
