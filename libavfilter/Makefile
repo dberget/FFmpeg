@@ -31,7 +31,14 @@ OBJS-$(HAVE_LIBC_MSVCRT)                     += file_open.o
 OBJS-$(HAVE_THREADS)                         += pthread.o
 
 # loops in Ouro, see ouro/README.md
-OBJS-$(ARCH_AARCH64) += ouro/ouro_ssblock.o \
+OBJS-$(ARCH_AARCH64) += ouro/ouro_afpick.o \
+    ouro/ouro_affind.o \
+    ouro/ouro_dsrow.o \
+    ouro/ouro_keyhold.o \
+    ouro/ouro_keysoft.o \
+    ouro/ouro_keycut.o \
+    ouro/ouro_keysum.o \
+    ouro/ouro_ssblock.o \
     ouro/ouro_fdpack.o \
     ouro/ouro_fdrow16.o \
     ouro/ouro_fdrow.o \
@@ -243,6 +250,13 @@ OBJS-$(ARCH_AARCH64) += ouro/ouro_ssblock.o \
     ouro/ouros_lut_planar_8bits.o \
     ouro/ouros_negate8.o
 OBJS-$(ARCH_X86_64) += ouro/x86/pick.o \
+    ouro/x86/ouro_afpick_avx2.o ouro/x86/ouro_afpick_any.o \
+    ouro/x86/ouro_affind_avx2.o ouro/x86/ouro_affind_any.o \
+    ouro/x86/ouro_dsrow_avx2.o ouro/x86/ouro_dsrow_any.o \
+    ouro/x86/ouro_keyhold_avx2.o ouro/x86/ouro_keyhold_any.o \
+    ouro/x86/ouro_keysoft_avx2.o ouro/x86/ouro_keysoft_any.o \
+    ouro/x86/ouro_keycut_avx2.o ouro/x86/ouro_keycut_any.o \
+    ouro/x86/ouro_keysum_avx2.o ouro/x86/ouro_keysum_any.o \
     ouro/x86/ouro_fdpack_avx2.o ouro/x86/ouro_fdpack_any.o \
     ouro/x86/ouro_fdrow16_avx2.o ouro/x86/ouro_fdrow16_any.o \
     ouro/x86/ouro_fdrow_avx2.o ouro/x86/ouro_fdrow_any.o \

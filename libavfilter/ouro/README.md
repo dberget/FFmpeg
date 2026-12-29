@@ -1,8 +1,8 @@
 # Faster loops for the video filters
 
-FFmpeg 9.0.2 with the hot loops of about 98 source files of video filters written again: 209 loops in Ouro, a small language for finding fast programs, the others in C with NEON. Same pictures, less time.
+FFmpeg 9.0.2 with the hot loops of about 101 source files of video filters written again: 216 loops in Ouro, a small language for finding fast programs, the others in C with NEON. Same pictures, less time.
 
-**On arm64 Macs, and 148 of the loops on x86-64 Linux.** Everywhere else, and with `--extra-cflags=-DNO_OURO_LOOPS`, FFmpeg's own lines are compiled as they were. No line of FFmpeg was taken out: every change stands between `#ifdef OURO_LOOPS`, which [ouro.h](ouro.h) sets.
+**On arm64 Macs, and 155 of the loops on x86-64 Linux.** Everywhere else, and with `--extra-cflags=-DNO_OURO_LOOPS`, FFmpeg's own lines are compiled as they were. No line of FFmpeg was taken out: every change stands between `#ifdef OURO_LOOPS`, which [ouro.h](ouro.h) sets.
 
 - `NAME.S` is the machine code for arm64 that Ouro made of a loop, `NAME.h` how it is called and what it counts on.
 - `x86/` has each loop twice, made by clang out of what Ouro wrote: for AVX2 and for any x86-64. [x86/pick.c](x86/pick.c) asks which the chip can run.
@@ -14,13 +14,13 @@ As ever: `./configure && make`. Nothing else is needed, the machine code lies he
 
 ## Checked
 
-- 418 settings of the filters on 7 kinds of input, against FFmpeg 9.0.2: the same pictures and messages in all 2,903 cases that FFmpeg accepts; the other 23 it refuses itself.
-- FFmpeg's own tests, those that need no samples and five for yadif: 2,860 on an arm64 Mac, none failed, with the loops and with `NO_OURO_LOOPS`. On x86-64 Linux with gcc: 2,854, none failed, with AVX2 and with `CPUFLAGS=0`, which takes the code for any chip. The 2,903 comparisons were made there both ways, too.
+- 427 settings of the filters on 7 kinds of input, against FFmpeg 9.0.2: the same pictures and messages in all 2,966 cases that FFmpeg accepts; the other 23 it refuses itself.
+- FFmpeg's own tests, those that need no samples and five for yadif: 2,860 on an arm64 Mac, none failed, with the loops and with `NO_OURO_LOOPS`. On x86-64 Linux with gcc: 2,854, none failed, with AVX2 and with `CPUFLAGS=0`, which takes the code for any chip. The 2,966 comparisons were made there both ways, too.
 - `colorlevels` of FFmpeg 9.0.2 with many threads sometimes gives another picture for the same input (once in 120 runs on a busy Linux machine); this version gave the usual one each time.
 - Pictures of 9 to 14 bits whose samples are above what the format allows can come out differently in `chromakey` and `chromahold`: there FFmpeg's own sums go over 32 bits.
 - Each of the loops, on both chips, was run on arrays that stand between two closed pages of memory, for every width up to 1,200 or with a check of its own: none touches anything outside.
-- `palettegen` and `paletteuse` keep tables of up to some 130 MB while they run, and take their new way from 40,000 opaque pixels on, `paletteuse` with the dithers none, bayer, floyd_steinberg and sierra2_4a. 6,000 more settings of the GIF filters, `overlay` and `fade` gave the same pictures as FFmpeg.
-- Left to FFmpeg's own lines: `overlay` onto packed RGB on x86-64 without AVX2, `hsvkey`, `hsvhold` and the blend modes above 8 bits, `chromahold` with a soft edge, on arm64 the blend modes burn, dodge, freeze, geometric, glow, hardlight, heat, overlay and reflect, and `selectivecolor` on x86-64 without AVX2.
+- `palettegen` and `paletteuse` keep tables of up to some 130 MB while they run, and take their new way from 40,000 opaque pixels on, `paletteuse` with the dithers none, bayer, floyd_steinberg and sierra2_4a. 12,800 more settings of the GIF filters, `overlay`, `fade`, `colorkey`, `colorhold`, `despill` and `deshake` gave the same pictures as FFmpeg.
+- Left to FFmpeg's own lines: `overlay` onto packed RGB and `despill` on x86-64 without AVX2, `hsvkey`, `hsvhold` and the blend modes above 8 bits, `chromahold` with a soft edge, on arm64 the blend modes burn, dodge, freeze, geometric, glow, hardlight, heat, overlay and reflect, and `selectivecolor` on x86-64 without AVX2.
 - One of these tests, `fate-source`, lists the source files without FFmpeg's text at their top. The files of this folder are on its list now (`tests/ref/fate/source`).
 - The loops in Ouro ran on rows that end right before a closed page, for every length up to 1200, or blocks of many sizes: none touches anything outside of what its caller hands it.
 - Not checked: long runs, other Macs than an M3 Pro, other x86-64 chips than an AMD Ryzen 7 5700X.
@@ -100,6 +100,7 @@ Whole runs of `ffmpeg -i clip.mpg -vf FILTER -f null -` on ten seconds of 1080i,
 | tmidequalizer | 1332 ms | 533 ms | 2.5 |
 | unsharp | 393 ms | 158 ms | 2.5 |
 | colorbalance=.3, rgb24 | 724 ms | 298 ms | 2.4 |
+| deshake | 5631 ms | 2344 ms | 2.4 |
 | normalize | 1756 ms | 759 ms | 2.3 |
 | thistogram | 751 ms | 327 ms | 2.3 |
 | deflate | 257 ms | 113 ms | 2.3 |
@@ -112,6 +113,7 @@ Whole runs of `ffmpeg -i clip.mpg -vf FILTER -f null -` on ten seconds of 1080i,
 | tblend=all_mode=softdifference | 290 ms | 139 ms | 2.1 |
 | estdif | 8022 ms | 4039 ms | 2.0 |
 | rotate=.3 | 770 ms | 390 ms | 2.0 |
+| colorhold=0x40a030:0.3:0.2 | 560 ms | 277 ms | 2.0 |
 | photosensitivity | 529 ms | 279 ms | 1.9 |
 | hqdn3d | 1229 ms | 639 ms | 1.9 |
 | histeq, rgb24 | 1960 ms | 1048 ms | 1.9 |
@@ -120,6 +122,7 @@ Whole runs of `ffmpeg -i clip.mpg -vf FILTER -f null -` on ten seconds of 1080i,
 | xfade=fadegrays | 713 ms | 372 ms | 1.9 |
 | selectivecolor with five ranges | 1265 ms | 666 ms | 1.9 |
 | fade, rgb24 | 273 ms | 142 ms | 1.9 |
+| colorkey=0x40a030:0.3:0.2 | 400 ms | 210 ms | 1.9 |
 | kirsch | 291 ms | 160 ms | 1.8 |
 | tinterlace | 312 ms | 174 ms | 1.8 |
 | xfade=circleopen | 652 ms | 363 ms | 1.8 |
@@ -133,6 +136,7 @@ Whole runs of `ffmpeg -i clip.mpg -vf FILTER -f null -` on ten seconds of 1080i,
 | tblend=all_mode=softlight | 233 ms | 140 ms | 1.7 |
 | tblend=all_mode=hardoverlay | 233 ms | 141 ms | 1.7 |
 | overlay, yuv420p | 291 ms | 168 ms | 1.7 |
+| despill | 488 ms | 283 ms | 1.7 |
 | histogram | 930 ms | 580 ms | 1.6 |
 | signalstats | 801 ms | 492 ms | 1.6 |
 | vibrance=.3, rgb24 | 372 ms | 235 ms | 1.6 |
@@ -224,6 +228,8 @@ Under 1.1, so no gain worth the name on this clip: chromashift, hue, freezedetec
 | hsvhold=30:.4:.4:.2:.3 | 142 ms | 39 ms | 3.6 |
 | cas=.5 | 232 ms | 67 ms | 3.5 |
 | xfade=dissolve | 335 ms | 98 ms | 3.4 |
+| colorhold=0x40a030:0.3:0.2 | 139 ms | 45 ms | 3.1 |
+| deshake | 1219 ms | 398 ms | 3.1 |
 | guided=mode=fast | 206 ms | 68 ms | 3.0 |
 | monochrome | 150 ms | 50 ms | 3.0 |
 | rotate=.3 | 220 ms | 76 ms | 2.9 |
@@ -232,6 +238,7 @@ Under 1.1, so no gain worth the name on this clip: chromashift, hue, freezedetec
 | unsharp | 101 ms | 36 ms | 2.8 |
 | vaguedenoiser | 1583 ms | 557 ms | 2.8 |
 | edgedetect=mode=colormix | 2772 ms | 987 ms | 2.8 |
+| colorkey=0x40a030:0.3:0.2 | 119 ms | 43 ms | 2.8 |
 | drawbox=20:20:600:400:red@.5 | 48 ms | 18 ms | 2.7 |
 | colortemperature=5000, rgb24 | 119 ms | 44 ms | 2.7 |
 | cas=.5, yuv420p10 | 231 ms | 86 ms | 2.7 |
@@ -289,6 +296,7 @@ Under 1.1, so no gain worth the name on this clip: chromashift, hue, freezedetec
 | xfade=horzopen | 148 ms | 102 ms | 1.5 |
 | selectivecolor with five ranges | 372 ms | 250 ms | 1.5 |
 | fade, yuv420p | 37 ms | 25 ms | 1.5 |
+| despill | 116 ms | 84 ms | 1.4 |
 | chromashift=cbh=5:crv=-3 | 27 ms | 21 ms | 1.3 |
 | vibrance=.3, rgb24 | 100 ms | 76 ms | 1.3 |
 | chromahold | 31 ms | 24 ms | 1.3 |

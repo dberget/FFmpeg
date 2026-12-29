@@ -24,10 +24,17 @@
  * transform input video
  */
 
+#define OURO_X86 1
+#include "libavfilter/ouro/ouro.h"
 #include "libavutil/common.h"
 #include "libavutil/avassert.h"
 
 #include "transform.h"
+#ifdef OURO_LOOPS
+#include "libavutil/mem.h"
+#include "ouro/ouro_affind.h"
+#include "ouro/ouro_afpick.h"
+#endif
 
 #define INTERPOLATE_METHOD(name) \
     static uint8_t name(float x, float y, const uint8_t *src, \
@@ -122,6 +129,40 @@ void ff_get_matrix(
     matrix[8] = 1;
 }
 
+#ifdef OURO_LOOPS
+/* FILL_MIRROR brings each place to a whole number before anything is asked there, so that every pixel is one of the
+ * source as it stands. 0: no memory for that */
+static int ouro_mirror(const uint8_t *src, uint8_t *dst, int src_stride, int dst_stride, int width, int height, const float *matrix)
+{
+    const int32_t e[3] = { width, height, src_stride };
+    float *xs = av_malloc_array(width, sizeof(*xs) + sizeof(int32_t));
+    int32_t *place = (int32_t *)(xs + width);
+
+    if (!xs)
+        return 0;
+    for (int x = 0; x < width; x++)
+        xs[x] = x;
+    for (int y = 0; y < height; y++) {
+        const float m[6] = { matrix[0], y * matrix[1], matrix[2], matrix[3], y * matrix[4], matrix[5] };
+        uint8_t *to = dst + y * (ptrdiff_t)dst_stride;
+        int64_t outside = 0;
+
+        ouro_affind(place, width, (const uint32_t *)xs, width, (const uint32_t *)m, 6, e, 3);
+        ouro_afpick(to, width, place, width, src, (height - 1) * (int64_t)src_stride + width, &outside, 1);
+        for (int x = 0; outside && x < width; x++) {
+            if (place[x] < 0) {
+                float x_s = x * matrix[0] + y * matrix[1] + matrix[2];
+                float y_s = x * matrix[3] + y * matrix[4] + matrix[5];
+                to[x] = src[avpriv_mirror(y_s, height - 1) * (ptrdiff_t)src_stride + avpriv_mirror(x_s, width - 1)];
+                outside--;
+            }
+        }
+    }
+    av_free(xs);
+    return 1;
+}
+#endif
+
 int ff_affine_transform(const uint8_t *src, uint8_t *dst,
                         int src_stride, int dst_stride,
                         int width, int height, const float *matrix,
@@ -147,6 +188,11 @@ int ff_affine_transform(const uint8_t *src, uint8_t *dst,
             return AVERROR(EINVAL);
     }
 
+#ifdef OURO_LOOPS
+    if (fill == FILL_MIRROR && src_stride > 0 && src_stride < 65536 && width < 32768 && height < 32768 &&
+        interpolate != INTERPOLATE_BIQUADRATIC && ouro_mirror(src, dst, src_stride, dst_stride, width, height, matrix))
+        return 0;
+#endif
     for (y = 0; y < height; y++) {
         for(x = 0; x < width; x++) {
             x_s = x * matrix[0] + y * matrix[1] + matrix[2];

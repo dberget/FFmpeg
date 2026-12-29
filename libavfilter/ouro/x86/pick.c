@@ -152,6 +152,13 @@
 #include "libavfilter/ouro/ouro_fdrow.h"
 #include "libavfilter/ouro/ouro_fdrow16.h"
 #include "libavfilter/ouro/ouro_fdpack.h"
+#include "libavfilter/ouro/ouro_keysum.h"
+#include "libavfilter/ouro/ouro_keycut.h"
+#include "libavfilter/ouro/ouro_keysoft.h"
+#include "libavfilter/ouro/ouro_keyhold.h"
+#include "libavfilter/ouro/ouro_dsrow.h"
+#include "libavfilter/ouro/ouro_affind.h"
+#include "libavfilter/ouro/ouro_afpick.h"
 
 void ourank3_avx2(const uint8_t *r0, int64_t r0_len, const uint8_t *r1, int64_t r1_len, const uint8_t *r2, int64_t r2_len, uint8_t *dst, int64_t dst_len);
 void ourank3_any(const uint8_t *r0, int64_t r0_len, const uint8_t *r1, int64_t r1_len, const uint8_t *r2, int64_t r2_len, uint8_t *dst, int64_t dst_len);
@@ -1632,5 +1639,75 @@ void ouro_fdpack(uint8_t *p, int64_t p_len, const int32_t *f, int64_t f_len, con
         ouro_fdpack_avx2(p, p_len, f, f_len, c, c_len);
     else
         ouro_fdpack_any(p, p_len, f, f_len, c, c_len);
+}
+
+void ouro_keysum_avx2(const uint8_t *a, int64_t a_len, const uint8_t *b, int64_t b_len, const uint8_t *c, int64_t c_len, const int32_t *k, int64_t k_len, uint32_t *d, int64_t d_len);
+void ouro_keysum_any(const uint8_t *a, int64_t a_len, const uint8_t *b, int64_t b_len, const uint8_t *c, int64_t c_len, const int32_t *k, int64_t k_len, uint32_t *d, int64_t d_len);
+void ouro_keysum(const uint8_t *a, int64_t a_len, const uint8_t *b, int64_t b_len, const uint8_t *c, int64_t c_len, const int32_t *k, int64_t k_len, uint32_t *d, int64_t d_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_keysum_avx2(a, a_len, b, b_len, c, c_len, k, k_len, d, d_len);
+    else
+        ouro_keysum_any(a, a_len, b, b_len, c, c_len, k, k_len, d, d_len);
+}
+
+void ouro_keycut_avx2(const uint8_t *a, int64_t a_len, const uint8_t *b, int64_t b_len, const uint8_t *c, int64_t c_len, const int32_t *k, int64_t k_len, uint8_t *o, int64_t o_len);
+void ouro_keycut_any(const uint8_t *a, int64_t a_len, const uint8_t *b, int64_t b_len, const uint8_t *c, int64_t c_len, const int32_t *k, int64_t k_len, uint8_t *o, int64_t o_len);
+void ouro_keycut(const uint8_t *a, int64_t a_len, const uint8_t *b, int64_t b_len, const uint8_t *c, int64_t c_len, const int32_t *k, int64_t k_len, uint8_t *o, int64_t o_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_keycut_avx2(a, a_len, b, b_len, c, c_len, k, k_len, o, o_len);
+    else
+        ouro_keycut_any(a, a_len, b, b_len, c, c_len, k, k_len, o, o_len);
+}
+
+void ouro_keysoft_avx2(const uint32_t *d, int64_t d_len, const uint8_t *t, int64_t t_len, const int32_t *e, int64_t e_len, uint8_t *o, int64_t o_len);
+void ouro_keysoft_any(const uint32_t *d, int64_t d_len, const uint8_t *t, int64_t t_len, const int32_t *e, int64_t e_len, uint8_t *o, int64_t o_len);
+void ouro_keysoft(const uint32_t *d, int64_t d_len, const uint8_t *t, int64_t t_len, const int32_t *e, int64_t e_len, uint8_t *o, int64_t o_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_keysoft_avx2(d, d_len, t, t_len, e, e_len, o, o_len);
+    else
+        ouro_keysoft_any(d, d_len, t, t_len, e, e_len, o, o_len);
+}
+
+void ouro_keyhold_avx2(uint8_t *a, int64_t a_len, uint8_t *b, int64_t b_len, uint8_t *c, int64_t c_len, const uint8_t *t, int64_t t_len);
+void ouro_keyhold_any(uint8_t *a, int64_t a_len, uint8_t *b, int64_t b_len, uint8_t *c, int64_t c_len, const uint8_t *t, int64_t t_len);
+void ouro_keyhold(uint8_t *a, int64_t a_len, uint8_t *b, int64_t b_len, uint8_t *c, int64_t c_len, const uint8_t *t, int64_t t_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_keyhold_avx2(a, a_len, b, b_len, c, c_len, t, t_len);
+    else
+        ouro_keyhold_any(a, a_len, b, b_len, c, c_len, t, t_len);
+}
+
+void ouro_dsrow_avx2(uint8_t *p, int64_t p_len, uint8_t *r, int64_t r_len, uint8_t *q, int64_t q_len, const uint32_t *k, int64_t k_len, uint8_t *s, int64_t s_len);
+void ouro_dsrow_any(uint8_t *p, int64_t p_len, uint8_t *r, int64_t r_len, uint8_t *q, int64_t q_len, const uint32_t *k, int64_t k_len, uint8_t *s, int64_t s_len);
+void ouro_dsrow(uint8_t *p, int64_t p_len, uint8_t *r, int64_t r_len, uint8_t *q, int64_t q_len, const uint32_t *k, int64_t k_len, uint8_t *s, int64_t s_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_dsrow_avx2(p, p_len, r, r_len, q, q_len, k, k_len, s, s_len);
+    else
+        ouro_dsrow_any(p, p_len, r, r_len, q, q_len, k, k_len, s, s_len);
+}
+
+void ouro_affind_avx2(int32_t *place, int64_t place_len, const uint32_t *x, int64_t x_len, const uint32_t *m, int64_t m_len, const int32_t *e, int64_t e_len);
+void ouro_affind_any(int32_t *place, int64_t place_len, const uint32_t *x, int64_t x_len, const uint32_t *m, int64_t m_len, const int32_t *e, int64_t e_len);
+void ouro_affind(int32_t *place, int64_t place_len, const uint32_t *x, int64_t x_len, const uint32_t *m, int64_t m_len, const int32_t *e, int64_t e_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_affind_avx2(place, place_len, x, x_len, m, m_len, e, e_len);
+    else
+        ouro_affind_any(place, place_len, x, x_len, m, m_len, e, e_len);
+}
+
+void ouro_afpick_avx2(uint8_t *o, int64_t o_len, const int32_t *place, int64_t place_len, const uint8_t *s, int64_t s_len, int64_t *miss, int64_t miss_len);
+void ouro_afpick_any(uint8_t *o, int64_t o_len, const int32_t *place, int64_t place_len, const uint8_t *s, int64_t s_len, int64_t *miss, int64_t miss_len);
+void ouro_afpick(uint8_t *o, int64_t o_len, const int32_t *place, int64_t place_len, const uint8_t *s, int64_t s_len, int64_t *miss, int64_t miss_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_afpick_avx2(o, o_len, place, place_len, s, s_len, miss, miss_len);
+    else
+        ouro_afpick_any(o, o_len, place, place_len, s, s_len, miss, miss_len);
 }
 #endif

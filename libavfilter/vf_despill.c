@@ -18,10 +18,18 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#define OURO_X86 1
+#include "libavfilter/ouro/ouro.h"
 #include "libavutil/opt.h"
 #include "libavutil/pixdesc.h"
 #include "avfilter.h"
 #include "filters.h"
+#ifdef OURO_LOOPS
+#include "libavutil/cpu.h"
+#include "ouro/ouro_dsrow.h"
+#include "ouro/ouro_join4.h"
+#include "ouro/ouro_split4.h"
+#endif
 
 typedef struct DespillContext {
     const AVClass *class;
@@ -57,6 +65,22 @@ static int do_despill_slice(AVFilterContext *ctx, void *arg, int jobnr, int nb_j
     for (y = slice_start; y < slice_end; y++) {
         uint8_t *dst = frame->data[0] + y * frame->linesize[0];
 
+#ifdef OURO_LOOPS
+        const float k[6] = { spillmix, factor, s->type ? bluescale : greenscale, redscale, s->type ? greenscale : bluescale, brightness };
+        const int po = s->type ? bo : go, qo = s->type ? go : bo;
+
+        if (!ARCH_X86_64 || av_get_cpu_flags() & AV_CPU_FLAG_AVX2) {
+            for (x = 0; x < frame->width; x += 512) {
+                const int w = FFMIN(frame->width - x, 512);
+                uint8_t c[4][512], spill[512];
+
+                ouro_split4(dst + 4 * x, 4 * w, c[0], w, c[1], w, c[2], w, c[3], w);
+                ouro_dsrow(c[po], w, c[ro], w, c[qo], w, (const uint32_t *)k, 6, s->alpha ? c[ao] : spill, w);
+                ouro_join4(c[0], w, c[1], w, c[2], w, c[3], w, dst + 4 * x, 4 * w);
+            }
+            continue;
+        }
+#endif
         for (x = 0; x < frame->width; x++) {
             float spillmap;
 
