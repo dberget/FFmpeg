@@ -24,6 +24,8 @@ libavfilter/ouro/ouro_colorbalance.S
 libavfilter/ouro/ouro_colorbalance.h
 libavfilter/ouro/ouro_colormatrix420.S
 libavfilter/ouro/ouro_colormatrix420.h
+libavfilter/ouro/ouro_count4.S
+libavfilter/ouro/ouro_count4.h
 libavfilter/ouro/ouro_deband8.S
 libavfilter/ouro/ouro_deband8.h
 libavfilter/ouro/ouro_dedot.S
@@ -80,6 +82,8 @@ libavfilter/ouro/ouro_grain8.S
 libavfilter/ouro/ouro_grain8.h
 libavfilter/ouro/ouro_grain9.S
 libavfilter/ouro/ouro_grain9.h
+libavfilter/ouro/ouro_histeq.S
+libavfilter/ouro/ouro_histeq.h
 libavfilter/ouro/ouro_hqdn4.S
 libavfilter/ouro/ouro_hqdn4.h
 libavfilter/ouro/ouro_huesat3.S
@@ -96,6 +100,8 @@ libavfilter/ouro/ouro_join3.S
 libavfilter/ouro/ouro_join3.h
 libavfilter/ouro/ouro_join4.S
 libavfilter/ouro/ouro_join4.h
+libavfilter/ouro/ouro_luma.S
+libavfilter/ouro/ouro_luma.h
 libavfilter/ouro/ouro_lut256.S
 libavfilter/ouro/ouro_lut256.h
 libavfilter/ouro/ouro_maskedclamp.S
@@ -201,6 +207,8 @@ libavfilter/ouro/x86/ouro_colorbalance_any.S
 libavfilter/ouro/x86/ouro_colorbalance_avx2.S
 libavfilter/ouro/x86/ouro_colormatrix420_any.S
 libavfilter/ouro/x86/ouro_colormatrix420_avx2.S
+libavfilter/ouro/x86/ouro_count4_any.S
+libavfilter/ouro/x86/ouro_count4_avx2.S
 libavfilter/ouro/x86/ouro_deband8_any.S
 libavfilter/ouro/x86/ouro_deband8_avx2.S
 libavfilter/ouro/x86/ouro_deflate_any.S
@@ -211,6 +219,8 @@ libavfilter/ouro/x86/ouro_double_threshold_any.S
 libavfilter/ouro/x86/ouro_double_threshold_avx2.S
 libavfilter/ouro/x86/ouro_erosion_any.S
 libavfilter/ouro/x86/ouro_erosion_avx2.S
+libavfilter/ouro/x86/ouro_histeq_any.S
+libavfilter/ouro/x86/ouro_histeq_avx2.S
 libavfilter/ouro/x86/ouro_hqdn4_any.S
 libavfilter/ouro/x86/ouro_hqdn4_avx2.S
 libavfilter/ouro/x86/ouro_huesat3_any.S
@@ -223,6 +233,8 @@ libavfilter/ouro/x86/ouro_join3_any.S
 libavfilter/ouro/x86/ouro_join3_avx2.S
 libavfilter/ouro/x86/ouro_join4_any.S
 libavfilter/ouro/x86/ouro_join4_avx2.S
+libavfilter/ouro/x86/ouro_luma_any.S
+libavfilter/ouro/x86/ouro_luma_avx2.S
 libavfilter/ouro/x86/ouro_median3_any.S
 libavfilter/ouro/x86/ouro_median3_avx2.S
 libavfilter/ouro/x86/ouro_median5_any.S

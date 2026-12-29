@@ -19,6 +19,9 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
+#define OURO_X86 1 /* its loops are there for x86-64, too */
+#include "libavfilter/ouro/ouro.h"
+
 /**
  * @file
  * Histogram equalization filter, based on the VirtualDub filter by
@@ -121,6 +124,51 @@ static int config_input(AVFilterLink *inlink)
     b = src[x + map[B]];                       \
 } while (0)
 
+#ifdef OURO_LOOPS
+#include "ouro/ouro_histeq.h"
+#include "ouro/ouro_luma.h"
+#include "ouro/ouro_pixels.h"
+
+/* The two passes over the picture. The first one leaves the histogram and writes no brightness, for the second works it out again. */
+static void histeq_count_ouro(HisteqContext *histeq, const AVFrame *in, int w, int h)
+{
+    const int R_ = histeq->rgba_map[R], G_ = histeq->rgba_map[G], B_ = histeq->rgba_map[B], step = histeq->bpp;
+    OuroRows t;
+    uint8_t l[OURO_PIXELS];
+
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x += OURO_PIXELS) {
+            const int n = FFMIN(OURO_PIXELS, w - x);
+            ouro_split(&t, in->data[0] + y * (ptrdiff_t)in->linesize[0] + x * step, step, n);
+            ouro_luma(t.row[R_], n, t.row[G_], n, t.row[B_], n, l, n);
+            for (int i = 0; i < n; i++)
+                histeq->in_histogram[l[i]]++;
+        }
+}
+
+static void histeq_apply_ouro(HisteqContext *histeq, const AVFrame *in, AVFrame *out, int w, int h)
+{
+    const int R_ = histeq->rgba_map[R], G_ = histeq->rgba_map[G], B_ = histeq->rgba_map[B], step = histeq->bpp;
+    uint16_t lut[256], k[OURO_PIXELS];
+    OuroRows t, to;
+    uint8_t l[OURO_PIXELS];
+
+    lut[0] = 0; /* black stays black */
+    for (int i = 1; i < 256; i++)
+        lut[i] = histeq->LUT[i];
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x += OURO_PIXELS) {
+            const int n = FFMIN(OURO_PIXELS, w - x);
+            ouro_split(&t, in->data[0] + y * (ptrdiff_t)in->linesize[0] + x * step, step, n);
+            ouro_luma(t.row[R_], n, t.row[G_], n, t.row[B_], n, l, n);
+            ouro_histeq(t.row[R_], n, t.row[G_], n, t.row[B_], n, l, n, lut, 256, to.row[R_], n, to.row[G_], n, to.row[B_], n, k, n);
+            if (step == 4) /* that is what stands there afterwards */
+                memcpy(to.row[6 - R_ - G_ - B_], l, n);
+            ouro_join(out->data[0] + y * (ptrdiff_t)out->linesize[0] + x * step, &to, step, n);
+        }
+}
+#endif
+
 static int filter_frame(AVFilterLink *inlink, AVFrame *inpic)
 {
     AVFilterContext   *ctx     = inlink->dst;
@@ -146,6 +194,13 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *inpic)
     /* Calculate and store the luminance and calculate the global histogram
        based on the luminance. */
     memset(histeq->in_histogram, 0, sizeof(histeq->in_histogram));
+#ifdef OURO_LOOPS
+    /* antibanding asks for the brightness that the first pass writes */
+    if (histeq->antibanding == HISTEQ_ANTIBANDING_NONE)
+        histeq_count_ouro(histeq, inpic, inlink->w, inlink->h);
+    else
+#endif
+    {
     src = inpic->data[0];
     dst = outpic->data[0];
     for (y = 0; y < inlink->h; y++) {
@@ -157,6 +212,7 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *inpic)
         }
         src += inpic->linesize[0];
         dst += outpic->linesize[0];
+    }
     }
 
 #ifdef DEBUG
@@ -182,6 +238,28 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *inpic)
 
     /* Output the equalized frame. */
     memset(histeq->out_histogram, 0, sizeof(histeq->out_histogram));
+
+#ifdef OURO_LOOPS
+    if (histeq->antibanding == HISTEQ_ANTIBANDING_NONE) {
+        int fits = 1;
+        for (x = 1; x < 256; x++)
+            fits &= histeq->LUT[x] >= 0 && histeq->LUT[x] <= UINT16_MAX;
+        if (fits) {
+            histeq_apply_ouro(histeq, inpic, outpic, inlink->w, inlink->h);
+            av_frame_free(&inpic);
+            return ff_filter_frame(outlink, outpic);
+        }
+        /* the lines below ask for the brightness */
+        for (y = 0; y < inlink->h; y++) {
+            src = inpic->data[0] + y * (ptrdiff_t)inpic->linesize[0];
+            dst = outpic->data[0] + y * (ptrdiff_t)outpic->linesize[0];
+            for (x = 0; x < inlink->w * histeq->bpp; x += histeq->bpp) {
+                GET_RGB_VALUES(r, g, b, src, histeq->rgba_map);
+                dst[x + histeq->rgba_map[A]] = (55 * r + 182 * g + 19 * b) >> 8;
+            }
+        }
+    }
+#endif
 
     src = inpic->data[0];
     dst = outpic->data[0];

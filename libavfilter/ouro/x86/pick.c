@@ -37,6 +37,9 @@
 #include "libavfilter/ouro/ouro_join4.h"
 #include "libavfilter/ouro/ouro_hqdn4.h"
 #include "libavfilter/ouro/ouro_blend10.h"
+#include "libavfilter/ouro/ouro_count4.h"
+#include "libavfilter/ouro/ouro_luma.h"
+#include "libavfilter/ouro/ouro_histeq.h"
 
 void ourank3_avx2(const uint8_t *r0, int64_t r0_len, const uint8_t *r1, int64_t r1_len, const uint8_t *r2, int64_t r2_len, uint8_t *dst, int64_t dst_len);
 void ourank3_any(const uint8_t *r0, int64_t r0_len, const uint8_t *r1, int64_t r1_len, const uint8_t *r2, int64_t r2_len, uint8_t *dst, int64_t dst_len);
@@ -366,5 +369,35 @@ void ouro_blend10(const uint8_t *a, int64_t a_len, const uint8_t *b, int64_t b_l
         ouro_blend10_avx2(a, a_len, b, b_len, set, set_len, out, out_len);
     else
         ouro_blend10_any(a, a_len, b, b_len, set, set_len, out, out_len);
+}
+
+void ouro_count4_avx2(const uint8_t *a, int64_t a_len, uint32_t *h, int64_t h_len, uint32_t *t, int64_t t_len);
+void ouro_count4_any(const uint8_t *a, int64_t a_len, uint32_t *h, int64_t h_len, uint32_t *t, int64_t t_len);
+void ouro_count4(const uint8_t *a, int64_t a_len, uint32_t *h, int64_t h_len, uint32_t *t, int64_t t_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_count4_avx2(a, a_len, h, h_len, t, t_len);
+    else
+        ouro_count4_any(a, a_len, h, h_len, t, t_len);
+}
+
+void ouro_luma_avx2(const uint8_t *r, int64_t r_len, const uint8_t *g, int64_t g_len, const uint8_t *b, int64_t b_len, uint8_t *l, int64_t l_len);
+void ouro_luma_any(const uint8_t *r, int64_t r_len, const uint8_t *g, int64_t g_len, const uint8_t *b, int64_t b_len, uint8_t *l, int64_t l_len);
+void ouro_luma(const uint8_t *r, int64_t r_len, const uint8_t *g, int64_t g_len, const uint8_t *b, int64_t b_len, uint8_t *l, int64_t l_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_luma_avx2(r, r_len, g, g_len, b, b_len, l, l_len);
+    else
+        ouro_luma_any(r, r_len, g, g_len, b, b_len, l, l_len);
+}
+
+void ouro_histeq_avx2(const uint8_t *r, int64_t r_len, const uint8_t *g, int64_t g_len, const uint8_t *b, int64_t b_len, const uint8_t *l, int64_t l_len, const uint16_t *lut, int64_t lut_len, uint8_t *x, int64_t x_len, uint8_t *y, int64_t y_len, uint8_t *z, int64_t z_len, uint16_t *k, int64_t k_len);
+void ouro_histeq_any(const uint8_t *r, int64_t r_len, const uint8_t *g, int64_t g_len, const uint8_t *b, int64_t b_len, const uint8_t *l, int64_t l_len, const uint16_t *lut, int64_t lut_len, uint8_t *x, int64_t x_len, uint8_t *y, int64_t y_len, uint8_t *z, int64_t z_len, uint16_t *k, int64_t k_len);
+void ouro_histeq(const uint8_t *r, int64_t r_len, const uint8_t *g, int64_t g_len, const uint8_t *b, int64_t b_len, const uint8_t *l, int64_t l_len, const uint16_t *lut, int64_t lut_len, uint8_t *x, int64_t x_len, uint8_t *y, int64_t y_len, uint8_t *z, int64_t z_len, uint16_t *k, int64_t k_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_histeq_avx2(r, r_len, g, g_len, b, b_len, l, l_len, lut, lut_len, x, x_len, y, y_len, z, z_len, k, k_len);
+    else
+        ouro_histeq_any(r, r_len, g, g_len, b, b_len, l, l_len, lut, lut_len, x, x_len, y, y_len, z, z_len, k, k_len);
 }
 #endif

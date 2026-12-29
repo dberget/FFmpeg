@@ -1,8 +1,8 @@
 # Faster loops for the video filters
 
-FFmpeg 9.0.2 with the hot loops of about 66 source files of video filters written again: 87 loops in Ouro, a small language for finding fast programs, the others in C with NEON. Same pictures, less time.
+FFmpeg 9.0.2 with the hot loops of about 68 source files of video filters written again: 90 loops in Ouro, a small language for finding fast programs, the others in C with NEON. Same pictures, less time.
 
-**On arm64 Macs, and 33 of the loops on x86-64 Linux.** Everywhere else, and with `--extra-cflags=-DNO_OURO_LOOPS`, FFmpeg's own lines are compiled as they were. No line of FFmpeg was taken out: every change stands between `#ifdef OURO_LOOPS`, which [ouro.h](ouro.h) sets.
+**On arm64 Macs, and 36 of the loops on x86-64 Linux.** Everywhere else, and with `--extra-cflags=-DNO_OURO_LOOPS`, FFmpeg's own lines are compiled as they were. No line of FFmpeg was taken out: every change stands between `#ifdef OURO_LOOPS`, which [ouro.h](ouro.h) sets.
 
 - `NAME.S` is the machine code for arm64 that Ouro made of a loop, `NAME.h` how it is called and what it counts on.
 - `x86/` has each loop twice, made by clang out of what Ouro wrote: for AVX2 and for any x86-64. [x86/pick.c](x86/pick.c) asks which the chip can run.
@@ -14,8 +14,8 @@ As ever: `./configure && make`. Nothing else is needed, the machine code lies he
 
 ## Checked
 
-- 218 settings of the filters on 7 kinds of input, against FFmpeg 9.0.2: the same pictures and messages in all 1,503 cases that FFmpeg accepts; the other 23 it refuses itself.
-- FFmpeg's own tests, those that need no samples and five for yadif: 2,860 on an arm64 Mac, none failed, with the loops and with `NO_OURO_LOOPS`. On x86-64 Linux with gcc: 2,854, none failed, with AVX2 and with `CPUFLAGS=0`, which takes the code for any chip. The 1,503 comparisons were made there both ways, too.
+- 226 settings of the filters on 7 kinds of input, against FFmpeg 9.0.2: the same pictures and messages in all 1,559 cases that FFmpeg accepts; the other 23 it refuses itself.
+- FFmpeg's own tests, those that need no samples and five for yadif: 2,860 on an arm64 Mac, none failed, with the loops and with `NO_OURO_LOOPS`. On x86-64 Linux with gcc: 2,854, none failed, with AVX2 and with `CPUFLAGS=0`, which takes the code for any chip. The 1,559 comparisons were made there both ways, too.
 - One of these tests, `fate-source`, lists the source files without FFmpeg's text at their top. The files of this folder are on its list now (`tests/ref/fate/source`).
 - The loops in Ouro ran on rows that end right before a closed page, for every length up to 1200: none touches anything outside of what its caller hands it.
 - Not checked: long runs, other Macs than an M3 Pro, other x86-64 chips than an AMD Ryzen 7 5700X.
@@ -67,12 +67,14 @@ Whole runs of `ffmpeg -i clip.mpg -vf FILTER -f null -` on ten seconds of 1080i,
 | chromakey | 1573 ms | 842 ms | 1.9 |
 | photosensitivity | 529 ms | 279 ms | 1.9 |
 | hqdn3d | 1229 ms | 639 ms | 1.9 |
+| histeq, rgb24 | 1960 ms | 1048 ms | 1.9 |
 | kirsch | 291 ms | 160 ms | 1.8 |
 | tinterlace | 312 ms | 174 ms | 1.8 |
 | dedot | 382 ms | 221 ms | 1.7 |
 | roberts | 240 ms | 142 ms | 1.7 |
 | lenscorrection | 202 ms | 121 ms | 1.7 |
 | histogram | 930 ms | 580 ms | 1.6 |
+| signalstats | 801 ms | 492 ms | 1.6 |
 | backgroundkey | 200 ms | 131 ms | 1.5 |
 | tmix | 211 ms | 138 ms | 1.5 |
 | siti | 4481 ms | 3022 ms | 1.5 |
@@ -126,11 +128,13 @@ Under 1.1, so no gain worth the name on this clip: chromashift, hue, freezedetec
 | colorbalance=.3, rgb24 | 369 ms | 93 ms | 4.0 |
 | unsharp=5:5:1:5:5:1 | 139 ms | 37 ms | 3.8 |
 | rotate=.3 | 220 ms | 76 ms | 2.9 |
+| signalstats | 195 ms | 67 ms | 2.9 |
 | unsharp | 101 ms | 36 ms | 2.8 |
 | drawbox=20:20:600:400:red@.5 | 48 ms | 18 ms | 2.7 |
 | colortemperature=5000, rgb24 | 119 ms | 44 ms | 2.7 |
 | inflate | 67 ms | 26 ms | 2.6 |
 | deflate | 68 ms | 27 ms | 2.5 |
+| histeq, rgb24 | 605 ms | 245 ms | 2.5 |
 | unsharp=3:3:1 | 80 ms | 33 ms | 2.4 |
 | normalize | 300 ms | 134 ms | 2.3 |
 | bitplanenoise | 76 ms | 35 ms | 2.2 |
@@ -148,7 +152,7 @@ Under 1.1, so no gain worth the name on this clip: chromashift, hue, freezedetec
 
 The code for any chip gains as much for tmedian, erosion, dilation, inflate, deflate and bitplanenoise, 1.6 for normalize, 1.4 for rgbashift, 2.7 for unsharp=5:5:1:5:5:1, 3.6 for vmafmotion, 2.1 for huesaturation, 1.5 for colormatrix, and nothing for edgedetect and blurdetect.
 
-Tried there and left out, for it brought nothing or was slower: photosensitivity and dedot. unsharp, vmafmotion, colormatrix, huesaturation and photosensitivity take the loops for 8 bits only, and: unsharp with a matrix of 3x3 or 5x5, colormatrix with yuv420p, huesaturation with all colours, strength 1 and the colours first in a pixel, photosensitivity with skip=1, rotate with 1 byte a pixel, perspective with linear interpolation, deband with blur and without coupling, median with a square window of 3, 5 or 7 and percentile .5, colorbalance without preserving lightness, colorlevels without preserving colour, colortemperature with pl=0. removegrain is for Macs only: x86-64 has FFmpeg's own assembler for it.
+Tried there and left out, for it brought nothing or was slower: photosensitivity and dedot. unsharp, vmafmotion, colormatrix, huesaturation and photosensitivity take the loops for 8 bits only, and: unsharp with a matrix of 3x3 or 5x5, colormatrix with yuv420p, huesaturation with all colours, strength 1 and the colours first in a pixel, photosensitivity with skip=1, rotate with 1 byte a pixel, perspective with linear interpolation, deband with blur and without coupling, median with a square window of 3, 5 or 7 and percentile .5, colorbalance without preserving lightness, colorlevels without preserving colour, colortemperature with pl=0, histeq without antibanding, signalstats with 8 bits. removegrain is for Macs only: x86-64 has FFmpeg's own assembler for it.
 
 The medians are networks of least and largest. Each was asked with every case of 0 and 1 that sorted columns allow (2,097,152 for 7x7), which by the 0-1 principle is a proof for all numbers.
 

@@ -20,6 +20,9 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#define OURO_X86 1 /* its loops are there for x86-64, too */
+#include "libavfilter/ouro/ouro.h"
+
 #include "libavutil/intreadwrite.h"
 #include "libavutil/mem.h"
 #include "libavutil/opt.h"
@@ -537,6 +540,60 @@ static unsigned compute_bit_depth(uint16_t mask)
     return av_popcount(mask);
 }
 
+#ifdef OURO_LOOPS
+#include "libavutil/thread.h"
+#include "ouro/ouro_count4.h"
+#if ARCH_AARCH64
+#include "ouro/ouro_scene_sad.h"
+#endif
+
+/* Saturation and hue hang on two bytes only, so both stand in a table, worked out with the lines above: the hue times 256 and the saturation. */
+static uint32_t sat_hue8[256 * 256];
+
+static av_cold void sat_hue8_init(void)
+{
+    for (int yuvu = 0; yuvu < 256; yuvu++)
+        for (int yuvv = 0; yuvv < 256; yuvv++) {
+            const uint8_t sat = hypotf(yuvu - 128, yuvv - 128);
+            const int16_t hue = fmodf(floorf((180.f / M_PI) * atan2f(yuvu-128, yuvv-128) + 180.f), 360.f);
+            sat_hue8[yuvu * 256 + yuvv] = hue * 256 + sat;
+        }
+}
+
+/* How often each byte of a plane comes, which bits are set in any, and how far it is from the plane before. */
+static int64_t count8(unsigned int *hist, uint16_t *mask, const uint8_t *p, ptrdiff_t line, const uint8_t *prev, ptrdiff_t prev_line, int w, int h)
+{
+    int64_t dif = 0;
+
+    for (int y = 0; y < h; y++) {
+        uint32_t one[256], four[1024] = { 0 };
+        ouro_count4(p, w, one, 256, four, 1024);
+        for (int i = 0; i < 256; i++)
+            hist[i] += one[i];
+#if ARCH_AARCH64
+        {
+            int64_t sad;
+            ouro_scene_sad(p, w, prev, w, &sad, 1);
+            dif += sad;
+        }
+#else
+        {
+            int sad = 0;
+            for (int x = 0; x < w; x++)
+                sad += abs(p[x] - prev[x]);
+            dif += sad;
+        }
+#endif
+        p    += line;
+        prev += prev_line;
+    }
+    for (int i = 0; i < 256; i++)
+        if (hist[i])
+            *mask |= i;
+    return dif;
+}
+#endif
+
 static int filter_frame(AVFilterLink *link, AVFrame *in)
 {
     AVFilterContext *ctx = link->dst;
@@ -597,6 +654,9 @@ static int filter_frame(AVFilterLink *link, AVFrame *in)
         }
     }
 
+#ifdef OURO_LOOPS
+    if (hbd)
+#endif
     ff_filter_execute(ctx, hbd ? compute_sat_hue_metrics16
                                : compute_sat_hue_metrics8, &td_huesat,
                       NULL, FFMIN(s->chromah, ff_filter_get_nb_threads(ctx)));
@@ -645,6 +705,24 @@ static int filter_frame(AVFilterLink *link, AVFrame *in)
             p_sat += lsz_sat;
             p_hue += lsz_hue;
         }
+#ifdef OURO_LOOPS
+    } else if (link->w > 0) {
+        static AVOnce once = AV_ONCE_INIT;
+        const ptrdiff_t line = in->linesize[1], prev_line = prev->linesize[1]; /* for both, as below */
+
+        ff_thread_once(&once, sat_hue8_init);
+        dify = count8(histy, &masky, in->data[0], in->linesize[0], prev->data[0], prev->linesize[0], link->w, link->h);
+        difu = count8(histu, &masku, in->data[1], line, prev->data[1], prev_line, s->chromaw, s->chromah);
+        difv = count8(histv, &maskv, in->data[2], line, prev->data[2], prev_line, s->chromaw, s->chromah);
+        for (int j = 0; j < s->chromah; j++) {
+            const uint8_t *u = in->data[1] + j * (ptrdiff_t)in->linesize[1], *v = in->data[2] + j * (ptrdiff_t)in->linesize[2];
+            for (int i = 0; i < s->chromaw; i++) {
+                const uint32_t e = sat_hue8[u[i] * 256 + v[i]];
+                histsat[e & 255]++;
+                histhue[e >> 8]++;
+            }
+        }
+#endif
     } else {
         const uint8_t *p_sat = sat->data[0];
         const uint8_t *p_hue = hue->data[0];

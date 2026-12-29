@@ -47,12 +47,14 @@
 | chromakey | 1573 ms | 842 ms | 1.9 |
 | photosensitivity | 529 ms | 279 ms | 1.9 |
 | hqdn3d | 1229 ms | 639 ms | 1.9 |
+| histeq, rgb24 | 1960 ms | 1048 ms | 1.9 |
 | kirsch | 291 ms | 160 ms | 1.8 |
 | tinterlace | 312 ms | 174 ms | 1.8 |
 | dedot | 382 ms | 221 ms | 1.7 |
 | roberts | 240 ms | 142 ms | 1.7 |
 | lenscorrection | 202 ms | 121 ms | 1.7 |
 | histogram | 930 ms | 580 ms | 1.6 |
+| signalstats | 801 ms | 492 ms | 1.6 |
 | backgroundkey | 200 ms | 131 ms | 1.5 |
 | tmix | 211 ms | 138 ms | 1.5 |
 | siti | 4481 ms | 3022 ms | 1.5 |
@@ -113,11 +115,13 @@ Whole runs on ten seconds of 1080i, Apple M3 Pro, on a computer that did other w
 | colorbalance=.3, rgb24 | 369 ms | 93 ms | 4.0 |
 | unsharp=5:5:1:5:5:1 | 139 ms | 37 ms | 3.8 |
 | rotate=.3 | 220 ms | 76 ms | 2.9 |
+| signalstats | 195 ms | 67 ms | 2.9 |
 | unsharp | 101 ms | 36 ms | 2.8 |
 | drawbox=20:20:600:400:red@.5 | 48 ms | 18 ms | 2.7 |
 | colortemperature=5000, rgb24 | 119 ms | 44 ms | 2.7 |
 | inflate | 67 ms | 26 ms | 2.6 |
 | deflate | 68 ms | 27 ms | 2.5 |
+| histeq, rgb24 | 605 ms | 245 ms | 2.5 |
 | unsharp=3:3:1 | 80 ms | 33 ms | 2.4 |
 | normalize | 300 ms | 134 ms | 2.3 |
 | bitplanenoise | 76 ms | 35 ms | 2.2 |
