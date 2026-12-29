@@ -19,6 +19,9 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#define OURO_X86 1 /* its loops are there for x86-64, too */
+#include "libavfilter/ouro/ouro.h"
+
 /**
  * @file
  * Calculate VMAF Motion score.
@@ -61,6 +64,17 @@ static const AVOption vmafmotion_options[] = {
 
 AVFILTER_DEFINE_CLASS(vmafmotion);
 
+#ifdef OURO_LOOPS
+#include "ouro/ouro_vmaf_down.h"
+#include "ouro/ouro_vmaf_along.h"
+
+/* The loops have FFmpeg's weights in them. */
+static int is_filter_5(const uint16_t *f, int n)
+{
+    return n == 5 && f[0] == 1785 && f[1] == 8002 && f[2] == 13193 && f[3] == 8002 && f[4] == 1785;
+}
+#endif
+
 static uint64_t image_sad(const uint16_t *img1, const uint16_t *img2, int w,
                           int h, ptrdiff_t _img1_stride, ptrdiff_t _img2_stride)
 {
@@ -90,6 +104,9 @@ static void convolution_x(const uint16_t *filter, int filt_w, const uint16_t *sr
     int borders_left = radius;
     int borders_right = w - (filt_w - radius);
     int i, j, k;
+#ifdef OURO_LOOPS
+    const int ouro = w >= 16 && is_filter_5(filter, filt_w);
+#endif
 
     for (i = 0; i < h; i++) {
         for (j = 0; j < borders_left; j++) {
@@ -104,6 +121,11 @@ static void convolution_x(const uint16_t *filter, int filt_w, const uint16_t *sr
             dst[i * dst_stride + j] = sum >> BIT_SHIFT;
         }
 
+#ifdef OURO_LOOPS
+        if (ouro)
+            ouro_vmaf_along(src + i * src_stride, w - 1, dst + i * dst_stride + 2, w - 1);
+        else
+#endif
         for (j = borders_left; j < borders_right; j++) {
             int sum = 0;
             for (k = 0; k < filt_w; k++) {
@@ -179,11 +201,33 @@ static void convolution_y_##bits##bit(const uint16_t *filter, int filt_w, \
 }
 
 conv_y_fn(uint8_t, 8)
+#ifdef OURO_LOOPS
+static void convolution_y_ouro(const uint16_t *filter, int filt_w, const uint8_t *src, uint16_t *dst,
+                               int w, int h, ptrdiff_t src_stride, ptrdiff_t dst_stride)
+{
+    if (!is_filter_5(filter, filt_w) || h < 5 || w < 1) {
+        convolution_y_8bit(filter, filt_w, src, dst, w, h, src_stride, dst_stride);
+        return;
+    }
+    for (int i = 0; i < h; i++) {
+        const uint8_t *r[5];
+        for (int k = 0; k < 5; k++) {
+            int tap = FFABS(i - 2 + k);
+            r[k] = src + (tap >= h ? h - (tap - h + 1) : tap) * src_stride;
+        }
+        ouro_vmaf_down(r[0], w, r[1], w, r[2], w, r[3], w, r[4], w, dst + i * (dst_stride / 2), w);
+    }
+}
+#endif
 conv_y_fn(uint16_t, 10)
 
 static void vmafmotiondsp_init(VMAFMotionDSPContext *dsp, int bpp) {
     dsp->convolution_x = convolution_x;
+#ifdef OURO_LOOPS
+    dsp->convolution_y = bpp == 10 ? convolution_y_10bit : convolution_y_ouro;
+#else
     dsp->convolution_y = bpp == 10 ? convolution_y_10bit : convolution_y_8bit;
+#endif
     dsp->sad = image_sad;
 }
 

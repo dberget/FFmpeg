@@ -20,6 +20,9 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#define OURO_X86 1 /* its loops are there for x86-64, too */
+#include "libavfilter/ouro/ouro.h"
+
 /**
  * @file
  * blur / sharpen filter, ported to FFmpeg from MPlayer
@@ -172,6 +175,31 @@ static int name##_##nbits(AVFilterContext *ctx, void *arg, int jobnr, int nb_job
 DEF_UNSHARP_SLICE_FUNC(unsharp_slice, 16)
 DEF_UNSHARP_SLICE_FUNC(unsharp_slice, 8)
 
+#ifdef OURO_LOOPS
+#include "ouro/ouro_unsharp.h"
+
+/* The chains of sums above say a weighted mean of rows, clamped at the ends: 1 4 6 4 1 both ways, or 1 2 1. */
+static int unsharp_slice_ouro(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
+{
+    ThreadData *td = arg;
+    UnsharpFilterParam *fp = td->fp;
+    const int w = td->width, h = td->height, steps = fp->steps_x;
+    const int start = ff_slice_pos(h, jobnr, nb_jobs), end = ff_slice_pos(h, jobnr + 1, nb_jobs);
+    const int32_t set[2][8] = { { fp->amount, 4, 0, 1, 2, 0, 1, 2 }, { fp->amount, 8, 1, 4, 6, 1, 4, 6 } };
+    uint16_t v[16384 + 4 + 64];
+
+    if (!fp->amount || steps != fp->steps_y || steps > 2 || w < 1 || w > 16384 || td->dst == td->src)
+        return unsharp_slice_8(ctx, arg, jobnr, nb_jobs);
+    for (int y = start; y < end; y++) {
+#define ROW(k) (td->src + av_clip(y + (k), 0, h - 1) * (ptrdiff_t)td->src_stride)
+        ouro_unsharp(ROW(-2), w, ROW(-1), w, ROW(0), w, ROW(1), w, ROW(2), w, set[steps - 1], 8,
+                     td->dst + y * (ptrdiff_t)td->dst_stride, w, v, w + 4);
+#undef ROW
+    }
+    return 0;
+}
+#endif
+
 static int apply_unsharp(AVFilterContext *ctx, AVFrame *in, AVFrame *out)
 {
     AVFilterLink *inlink = ctx->inputs[0];
@@ -296,7 +324,11 @@ static int config_input(AVFilterLink *inlink)
     s->vsub = desc->log2_chroma_h;
     s->bitdepth = desc->comp[0].depth;
     s->bps = s->bitdepth > 8 ? 2 : 1;
+#ifdef OURO_LOOPS
+    s->unsharp_slice = s->bitdepth > 8 ? unsharp_slice_16 : unsharp_slice_ouro;
+#else
     s->unsharp_slice = s->bitdepth > 8 ? unsharp_slice_16 : unsharp_slice_8;
+#endif
 
     // ensure (height / nb_threads) > 4 * steps_y,
     // so that we don't have too much overlap between two threads

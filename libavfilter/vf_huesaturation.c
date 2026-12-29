@@ -16,6 +16,9 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#define OURO_X86 1 /* its loops are there for x86-64, too */
+#include "libavfilter/ouro/ouro.h"
+
 #include "libavutil/opt.h"
 #include "libavutil/pixdesc.h"
 #include "avfilter.h"
@@ -174,6 +177,47 @@ HUESATURATION(16, uint16_t, av_clip_uint16, 0)
 
 HUESATURATION(8,  uint8_t,  av_clip_uint8, 1)
 HUESATURATION(16, uint16_t, av_clip_uint16, 1)
+
+#ifdef OURO_LOOPS
+#include "ouro/ouro_huesat3.h"
+#include "ouro/ouro_huesat4.h"
+
+#define OURO_MAX_W 8192
+
+/* All colours and strength 1, 8 bits, the three colours first in a pixel. The loops count in 32 bits, which is enough for a matrix
+ * of less than 30 in each place. */
+static int do_slice_ouro(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
+{
+    HueSaturationContext *s = ctx->priv;
+    AVFrame *frame = arg;
+    const int n = frame->width * s->step;
+    const int start = ff_slice_pos(frame->height, jobnr, nb_jobs);
+    const int end   = ff_slice_pos(frame->height, jobnr + 1, nb_jobs);
+    uint8_t out[OURO_MAX_W * 4 + 64], q[OURO_MAX_W * 6 + 128], r[OURO_MAX_W * 6 + 128];
+    int32_t m[9];
+    int fits = s->strength == 1.f && s->colors == ALL && frame->width <= OURO_MAX_W && (s->step == 3 || s->step == 4) &&
+               s->rgba_map[R] < 3 && s->rgba_map[G] < 3 && s->rgba_map[B] < 3;
+
+    for (int to = 0; to < 3; to++)
+        for (int from = 0; from < 3; from++) {
+            const int64_t v = s->imatrix[from][to];
+            fits &= v >= -2000000 && v <= 2000000;
+            if (fits)
+                m[3 * s->rgba_map[to] + s->rgba_map[from]] = v;
+        }
+    if (!fits)
+        return do_slice_8_0(ctx, arg, jobnr, nb_jobs);
+    for (int y = start; y < end; y++) {
+        uint8_t *row = frame->data[0] + y * (ptrdiff_t)frame->linesize[0];
+        if (s->step == 3)
+            ouro_huesat3(row, n, m, 9, out, n, q, 2 * n + 64, r, 2 * n + 64);
+        else
+            ouro_huesat4(row, n, m, 9, out, n);
+        memcpy(row, out, n);
+    }
+    return 0;
+}
+#endif
 
 static void identity_matrix(float matrix[4][4])
 {
@@ -417,7 +461,11 @@ static av_cold int config_input(AVFilterLink *inlink)
     s->planeheight[1] = s->planeheight[2] = AV_CEIL_RSHIFT(inlink->h, desc->log2_chroma_h);
     s->planeheight[0] = s->planeheight[3] = inlink->h;
 
+#ifdef OURO_LOOPS
+    s->do_slice[0] = s->depth <= 8 ? do_slice_ouro : do_slice_16_0;
+#else
     s->do_slice[0] = s->depth <= 8 ? do_slice_8_0 : do_slice_16_0;
+#endif
     s->do_slice[1] = s->depth <= 8 ? do_slice_8_1 : do_slice_16_1;
 
     return 0;

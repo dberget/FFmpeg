@@ -20,6 +20,9 @@
  * Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#define OURO_X86 1 /* its loops are there for x86-64, too */
+#include "libavfilter/ouro/ouro.h"
+
 /**
  * @file
  * ColorMatrix 2.0 is based on the original ColorMatrix filter by Wilbert
@@ -333,6 +336,10 @@ static int process_slice_yuv422p(AVFilterContext *ctx, void *arg, int jobnr, int
     return 0;
 }
 
+#ifdef OURO_LOOPS
+#include "ouro/ouro_colormatrix420.h"
+#endif
+
 static int process_slice_yuv420p(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
 {
     const ThreadData *td = arg;
@@ -363,6 +370,15 @@ static int process_slice_yuv420p(AVFilterContext *ctx, void *arg, int jobnr, int
     int x, y;
 
     for (y = slice_start; y < slice_end; y += 2) {
+#ifdef OURO_LOOPS
+        const int n = (width + 1) >> 1;
+        if (n >= 1 && n <= 8192 && srcpY != dstpY) {
+            const int32_t c27[6] = { c2, c3, c4, c5, c6, c7 };
+            int16_t add[8192 + 64];
+            ouro_colormatrix420(srcpU, n, srcpV, n, srcpY, 2 * n, srcpN, 2 * n, c27, 6,
+                                dstpY, 2 * n, dstpN, 2 * n, dstpU, n, dstpV, n, add, n);
+        } else
+#endif
         for (x = 0; x < width; x += 2) {
             const int u = srcpU[x >> 1] - 128;
             const int v = srcpV[x >> 1] - 128;

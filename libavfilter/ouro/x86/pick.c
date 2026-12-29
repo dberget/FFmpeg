@@ -18,6 +18,12 @@
 #include "libavfilter/ouro/purechromashift.h"
 #include "libavfilter/ouro/purelumakey.h"
 #include "libavfilter/ouro/purergbashift.h"
+#include "libavfilter/ouro/ouro_unsharp.h"
+#include "libavfilter/ouro/ouro_vmaf_down.h"
+#include "libavfilter/ouro/ouro_vmaf_along.h"
+#include "libavfilter/ouro/ouro_colormatrix420.h"
+#include "libavfilter/ouro/ouro_huesat4.h"
+#include "libavfilter/ouro/ouro_huesat3.h"
 
 void ourank3_avx2(const uint8_t *r0, int64_t r0_len, const uint8_t *r1, int64_t r1_len, const uint8_t *r2, int64_t r2_len, uint8_t *dst, int64_t dst_len);
 void ourank3_any(const uint8_t *r0, int64_t r0_len, const uint8_t *r1, int64_t r1_len, const uint8_t *r2, int64_t r2_len, uint8_t *dst, int64_t dst_len);
@@ -157,5 +163,65 @@ void purergbashift(const uint8_t *src, int64_t src_len, const int32_t *cfg, int6
         purergbashift_avx2(src, src_len, cfg, cfg_len, dst, dst_len);
     else
         purergbashift_any(src, src_len, cfg, cfg_len, dst, dst_len);
+}
+
+void ouro_unsharp_avx2(const uint8_t *r0, int64_t r0_len, const uint8_t *r1, int64_t r1_len, const uint8_t *r2, int64_t r2_len, const uint8_t *r3, int64_t r3_len, const uint8_t *r4, int64_t r4_len, const int32_t *set, int64_t set_len, uint8_t *out, int64_t out_len, uint16_t *v, int64_t v_len);
+void ouro_unsharp_any(const uint8_t *r0, int64_t r0_len, const uint8_t *r1, int64_t r1_len, const uint8_t *r2, int64_t r2_len, const uint8_t *r3, int64_t r3_len, const uint8_t *r4, int64_t r4_len, const int32_t *set, int64_t set_len, uint8_t *out, int64_t out_len, uint16_t *v, int64_t v_len);
+void ouro_unsharp(const uint8_t *r0, int64_t r0_len, const uint8_t *r1, int64_t r1_len, const uint8_t *r2, int64_t r2_len, const uint8_t *r3, int64_t r3_len, const uint8_t *r4, int64_t r4_len, const int32_t *set, int64_t set_len, uint8_t *out, int64_t out_len, uint16_t *v, int64_t v_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_unsharp_avx2(r0, r0_len, r1, r1_len, r2, r2_len, r3, r3_len, r4, r4_len, set, set_len, out, out_len, v, v_len);
+    else
+        ouro_unsharp_any(r0, r0_len, r1, r1_len, r2, r2_len, r3, r3_len, r4, r4_len, set, set_len, out, out_len, v, v_len);
+}
+
+void ouro_vmaf_down_avx2(const uint8_t *r0, int64_t r0_len, const uint8_t *r1, int64_t r1_len, const uint8_t *r2, int64_t r2_len, const uint8_t *r3, int64_t r3_len, const uint8_t *r4, int64_t r4_len, uint16_t *out, int64_t out_len);
+void ouro_vmaf_down_any(const uint8_t *r0, int64_t r0_len, const uint8_t *r1, int64_t r1_len, const uint8_t *r2, int64_t r2_len, const uint8_t *r3, int64_t r3_len, const uint8_t *r4, int64_t r4_len, uint16_t *out, int64_t out_len);
+void ouro_vmaf_down(const uint8_t *r0, int64_t r0_len, const uint8_t *r1, int64_t r1_len, const uint8_t *r2, int64_t r2_len, const uint8_t *r3, int64_t r3_len, const uint8_t *r4, int64_t r4_len, uint16_t *out, int64_t out_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_vmaf_down_avx2(r0, r0_len, r1, r1_len, r2, r2_len, r3, r3_len, r4, r4_len, out, out_len);
+    else
+        ouro_vmaf_down_any(r0, r0_len, r1, r1_len, r2, r2_len, r3, r3_len, r4, r4_len, out, out_len);
+}
+
+void ouro_vmaf_along_avx2(const uint16_t *s, int64_t s_len, uint16_t *out, int64_t out_len);
+void ouro_vmaf_along_any(const uint16_t *s, int64_t s_len, uint16_t *out, int64_t out_len);
+void ouro_vmaf_along(const uint16_t *s, int64_t s_len, uint16_t *out, int64_t out_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_vmaf_along_avx2(s, s_len, out, out_len);
+    else
+        ouro_vmaf_along_any(s, s_len, out, out_len);
+}
+
+void ouro_colormatrix420_avx2(const uint8_t *u, int64_t u_len, const uint8_t *v, int64_t v_len, const uint8_t *y, int64_t y_len, const uint8_t *z, int64_t z_len, const int32_t *c, int64_t c_len, uint8_t *yo, int64_t yo_len, uint8_t *zo, int64_t zo_len, uint8_t *uo, int64_t uo_len, uint8_t *vo, int64_t vo_len, int16_t *add, int64_t add_len);
+void ouro_colormatrix420_any(const uint8_t *u, int64_t u_len, const uint8_t *v, int64_t v_len, const uint8_t *y, int64_t y_len, const uint8_t *z, int64_t z_len, const int32_t *c, int64_t c_len, uint8_t *yo, int64_t yo_len, uint8_t *zo, int64_t zo_len, uint8_t *uo, int64_t uo_len, uint8_t *vo, int64_t vo_len, int16_t *add, int64_t add_len);
+void ouro_colormatrix420(const uint8_t *u, int64_t u_len, const uint8_t *v, int64_t v_len, const uint8_t *y, int64_t y_len, const uint8_t *z, int64_t z_len, const int32_t *c, int64_t c_len, uint8_t *yo, int64_t yo_len, uint8_t *zo, int64_t zo_len, uint8_t *uo, int64_t uo_len, uint8_t *vo, int64_t vo_len, int16_t *add, int64_t add_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_colormatrix420_avx2(u, u_len, v, v_len, y, y_len, z, z_len, c, c_len, yo, yo_len, zo, zo_len, uo, uo_len, vo, vo_len, add, add_len);
+    else
+        ouro_colormatrix420_any(u, u_len, v, v_len, y, y_len, z, z_len, c, c_len, yo, yo_len, zo, zo_len, uo, uo_len, vo, vo_len, add, add_len);
+}
+
+void ouro_huesat4_avx2(const uint8_t *p, int64_t p_len, const int32_t *m, int64_t m_len, uint8_t *out, int64_t out_len);
+void ouro_huesat4_any(const uint8_t *p, int64_t p_len, const int32_t *m, int64_t m_len, uint8_t *out, int64_t out_len);
+void ouro_huesat4(const uint8_t *p, int64_t p_len, const int32_t *m, int64_t m_len, uint8_t *out, int64_t out_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_huesat4_avx2(p, p_len, m, m_len, out, out_len);
+    else
+        ouro_huesat4_any(p, p_len, m, m_len, out, out_len);
+}
+
+void ouro_huesat3_avx2(const uint8_t *p, int64_t p_len, const int32_t *m, int64_t m_len, uint8_t *out, int64_t out_len, uint8_t *q, int64_t q_len, uint8_t *r, int64_t r_len);
+void ouro_huesat3_any(const uint8_t *p, int64_t p_len, const int32_t *m, int64_t m_len, uint8_t *out, int64_t out_len, uint8_t *q, int64_t q_len, uint8_t *r, int64_t r_len);
+void ouro_huesat3(const uint8_t *p, int64_t p_len, const int32_t *m, int64_t m_len, uint8_t *out, int64_t out_len, uint8_t *q, int64_t q_len, uint8_t *r, int64_t r_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_huesat3_avx2(p, p_len, m, m_len, out, out_len, q, q_len, r, r_len);
+    else
+        ouro_huesat3_any(p, p_len, m, m_len, out, out_len, q, q_len, r, r_len);
 }
 #endif

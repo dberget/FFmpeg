@@ -31,7 +31,14 @@ OBJS-$(HAVE_LIBC_MSVCRT)                     += file_open.o
 OBJS-$(HAVE_THREADS)                         += pthread.o
 
 # loops in Ouro, see ouro/README.md
-OBJS-$(ARCH_AARCH64) += ouro/ouro_atadenoise.o \
+OBJS-$(ARCH_AARCH64) += ouro/ouro_huesat3.o \
+    ouro/ouro_huesat4.o \
+    ouro/ouro_sums3.o \
+    ouro/ouro_colormatrix420.o \
+    ouro/ouro_vmaf_along.o \
+    ouro/ouro_vmaf_down.o \
+    ouro/ouro_unsharp.o \
+    ouro/ouro_atadenoise.o \
     ouro/ouro_dedot.o \
     ouro/ouro_deflate.o \
     ouro/ouro_dilation.o \
@@ -79,6 +86,12 @@ OBJS-$(ARCH_AARCH64) += ouro/ouro_atadenoise.o \
     ouro/ouros_lut_planar_8bits.o \
     ouro/ouros_negate8.o
 OBJS-$(ARCH_X86_64) += ouro/x86/pick.o \
+    ouro/x86/ouro_huesat3_avx2.o ouro/x86/ouro_huesat3_any.o \
+    ouro/x86/ouro_huesat4_avx2.o ouro/x86/ouro_huesat4_any.o \
+    ouro/x86/ouro_colormatrix420_avx2.o ouro/x86/ouro_colormatrix420_any.o \
+    ouro/x86/ouro_vmaf_along_avx2.o ouro/x86/ouro_vmaf_along_any.o \
+    ouro/x86/ouro_vmaf_down_avx2.o ouro/x86/ouro_vmaf_down_any.o \
+    ouro/x86/ouro_unsharp_avx2.o ouro/x86/ouro_unsharp_any.o \
     ouro/x86/ourank3_avx2.o \
     ouro/x86/ourank3_any.o \
     ouro/x86/ourank5_avx2.o \

@@ -18,6 +18,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include "libavfilter/ouro/ouro.h"
+
 #include <float.h>
 
 #include "libavutil/opt.h"
@@ -76,6 +78,10 @@ typedef struct ThreadData_convert_frame
 
 #define NUM_CELLS (GRID_SIZE * GRID_SIZE)
 
+#ifdef OURO_LOOPS
+#include "ouro/ouro_sums3.h"
+#endif
+
 static int convert_frame_partial(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
 {
     int cell, gx, gy, x0, x1, y0, y1, x, y, c, area;
@@ -104,6 +110,16 @@ static int convert_frame_partial(AVFilterContext *ctx, void *arg, int jobnr, int
         }
         for (y = y0; y < y1; y += skip) {
             p = data + y * linesize + x0 * NUM_CHANNELS;
+#ifdef OURO_LOOPS
+            if (skip == 1 && x1 > x0) {
+                int32_t s[4];
+                ouro_sums3(p, (x1 - x0) * NUM_CHANNELS, s, 4);
+                sum[0] += s[0];
+                sum[1] += s[1];
+                sum[2] += s[2];
+                continue;
+            }
+#endif
             for (x = x0; x < x1; x += skip) {
                 //av_log(NULL, AV_LOG_VERBOSE, "%d %d %d : (%d,%d) (%d,%d) -> %d,%d | *%d\n", c, gx, gy, x0, y0, x1, y1, x, y, (int)row);
                 sum[0] += p[0];
