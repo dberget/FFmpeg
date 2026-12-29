@@ -18,6 +18,12 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#define OURO_X86 1
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include "libavutil/intfloat.h"
+#include "libavutil/mem.h"
+#endif
 #include "libavutil/eval.h"
 #include "libavutil/opt.h"
 #include "libavutil/pixdesc.h"
@@ -127,6 +133,9 @@ typedef struct XFadeContext {
                         int slice_start, int slice_end, int jobnr);
 
     AVExpr *e;
+#ifdef OURO_LOOPS
+    float *ouro_base;
+#endif
 } XFadeContext;
 
 static const char *const var_names[] = {   "X",   "Y",   "W",   "H",   "A",   "B",   "PLANE",          "P",        NULL };
@@ -162,6 +171,9 @@ static av_cold void uninit(AVFilterContext *ctx)
     XFadeContext *s = ctx->priv;
 
     av_expr_free(s->e);
+#ifdef OURO_LOOPS
+    av_freep(&s->ouro_base);
+#endif
 }
 
 #define OFFSET(x) offsetof(XFadeContext, x)
@@ -2035,6 +2047,358 @@ static double b1(void *priv, double x, double y) { return getpix(priv, x, y, 1, 
 static double b2(void *priv, double x, double y) { return getpix(priv, x, y, 2, 1); }
 static double b3(void *priv, double x, double y) { return getpix(priv, x, y, 3, 1); }
 
+#ifdef OURO_LOOPS
+#include "ouro/ouro_bilnear16.h"
+#include "ouro/ouro_bilnear8.h"
+#include "ouro/ouro_xfdist16.h"
+#include "ouro/ouro_xfdist8.h"
+#include "ouro/ouro_xffade16.h"
+#include "ouro/ouro_xffade8.h"
+#include "ouro/ouro_xfgrey16.h"
+#include "ouro/ouro_xfgrey8.h"
+#include "ouro/ouro_xfmix16.h"
+#include "ouro/ouro_xfmix8.h"
+#include "ouro/ouro_xfover16.h"
+#include "ouro/ouro_xfover8.h"
+#include "ouro/ouro_xfpick16.h"
+#include "ouro/ouro_xfpick8.h"
+#include "ouro/ouro_xfstep.h"
+
+/* What a place says about itself in every frame: how far it is from the middle, its angle, its random number .. It is worked out once for all places.
+ * Together with the progress it gives how much of either picture is seen there, a row at a time, and one loop puts the pictures together. */
+static float ouro_base(int transition, int x, int y, int width, int height)
+{
+    const float w = width, h = height, w2 = width / 2.0;
+
+    switch (transition) {
+    case CIRCLEOPEN:
+    case CIRCLECLOSE: {
+        const float z = hypotf(width / 2, height / 2);
+        return hypotf(x - width / 2, y - height / 2) / z;
+    }
+    case CIRCLECROP:  return hypotf(x - width / 2, y - height / 2);
+    case RADIAL:      return atan2f(x - width / 2, y - height / 2);
+    case DISSOLVE:    return frand(x, y) + 0.f;
+    case SMOOTHLEFT:  return 1.f + x / w;
+    case SMOOTHRIGHT: return 1.f + (w - 1 - x) / w;
+    case VERTOPEN:    return 2.f - fabsf((x - w2) / w2);
+    case VERTCLOSE:   return 1.f + fabsf((x - w2) / w2);
+    case DIAGTL:      return 1.f + x / w * y / h;
+    case DIAGTR:      return 1.f + (w - 1 - x) / w * y / h;
+    case DIAGBL:      return 1.f + x / w * (h - 1 - y) / h;
+    case DIAGBR:      return 1.f + (w - 1 - x) / w * (h - 1 - y) / h;
+    }
+    return 0.f;
+}
+
+/* Is the first picture seen at a place that says v? For larger v the answer changes once at most. */
+static int ouro_asked(int transition, float v, float progress, float z)
+{
+    if (transition == DISSOLVE) {
+        const float smooth = v * 2.f + progress * 2.f - 1.5f;
+        return smooth >= 0.5f;
+    }
+    if (transition == CIRCLECROP)
+        return z < v;
+    return !(sqrtf(v) <= progress);
+}
+
+/* The bits of the first float, from 0 on, for which it is; those of infinity if there is none. */
+static uint32_t ouro_bound(int transition, float progress, float z)
+{
+    uint32_t lo = 0, hi = 0x7f800000;
+
+    while (lo < hi) {
+        const uint32_t mid = lo + (hi - lo) / 2;
+        if (ouro_asked(transition, av_int2float(mid), progress, z))
+            hi = mid;
+        else
+            lo = mid + 1;
+    }
+    return lo;
+}
+
+static void ouro_prepare(XFadeContext *s, int width, int height)
+{
+    int rows = 0;
+
+    switch (s->transition) {
+    case SMOOTHLEFT: case SMOOTHRIGHT: case VERTOPEN: case VERTCLOSE:
+        rows = 1;
+        break;
+    case CIRCLEOPEN: case CIRCLECLOSE: case CIRCLECROP: case RADIAL: case DISSOLVE: case DIAGTL: case DIAGTR: case DIAGBL: case DIAGBR:
+        rows = height;
+        break;
+    }
+    av_freep(&s->ouro_base);
+    if (!rows || width < 2 || height < 2)
+        return;
+    s->ouro_base = av_malloc_array(rows, width * sizeof(*s->ouro_base));
+    if (!s->ouro_base)
+        return;
+    for (int y = 0; y < rows; y++)
+        for (int x = 0; x < width; x++)
+            s->ouro_base[(size_t)y * width + x] = ouro_base(s->transition, x, y, width, height);
+}
+
+static void ouro_fill(void *row, int value, int n, int wide)
+{
+    if (wide)
+        for (int x = 0; x < n; x++)
+            ((uint16_t *)row)[x] = value;
+    else
+        memset(row, value, n);
+}
+
+/* Whether the transition is one of those that go this way. */
+static int xfade_ouro(XFadeContext *s, const AVFrame *a, const AVFrame *b, AVFrame *out, float progress, int start, int end)
+{
+    const int w = out->width, height = out->height, wide = s->depth > 8, t = s->transition, bytes = w << wide;
+    const float phase = 0.2f, max = s->max_value;
+    const float *v = s->ouro_base;
+    size_t size = 0;
+    uint8_t *room = NULL, *row[2];
+    float *m;
+    uint32_t bound = 0;
+    float p = -(progress * 2.f), set[6] = { 0 };
+
+    if (start >= end)
+        return 1;
+    switch (t) {
+    case CIRCLEOPEN: case CIRCLECLOSE: case CIRCLECROP: case RADIAL: case DISSOLVE: case SMOOTHLEFT: case SMOOTHRIGHT: case VERTOPEN: case VERTCLOSE:
+    case DIAGTL: case DIAGTR: case DIAGBL: case DIAGBR:
+        if (!v)
+            return 0;
+        break;
+    case FADEFAST: case FADESLOW:
+        if (4 * (s->max_value + 1) > (int64_t)w * (end - start))
+            return 0;
+        size = s->max_value + 1;
+        break;
+    case FADEGRAYS:
+        if (s->is_rgb && s->nb_planes < 3)
+            return 0;
+        /* FFmpeg's own lines go through the second picture by the row length of the first one here */
+        if (!s->is_rgb && (a->linesize[0] != b->linesize[0] || s->nb_planes == 4 && a->linesize[3] != b->linesize[3]))
+            return 0;
+        break;
+    case SMOOTHUP: case SMOOTHDOWN: case HORZOPEN: case HORZCLOSE: case HLSLICE: case HRSLICE: case VUSLICE: case VDSLICE: case DISTANCE:
+        break;
+    default:
+        return 0;
+    }
+    room = av_malloc((2 * (size_t)w + size) * sizeof(*m) + 4 * (size_t)w);
+    if (!room)
+        return 0;
+    m = (float *)room;
+    row[0] = room + (2 * (size_t)w + size) * sizeof(*m);
+    row[1] = row[0] + 2 * w;
+
+    switch (t) {
+    case CIRCLEOPEN:  p = (progress - 0.5f) * 3.f; break;
+    case CIRCLECLOSE: p = (1.f - progress - 0.5f) * 3.f; break;
+    case RADIAL:      p = 0.f; break;
+    case CIRCLECROP:  bound = ouro_bound(t, progress, powf(2.f * fabsf(progress - 0.5f), 3.f) * hypotf(w/2, height/2)); break;
+    case DISSOLVE:
+    case DISTANCE:    bound = ouro_bound(t, progress, 0.f); break;
+    case FADEFAST:
+    case FADESLOW: {
+        const float imax = 1.f / s->max_value;
+        for (int d = 0; d <= s->max_value; d++)
+            m[2 * w + d] = t == FADEFAST ? powf(progress, 1.f +
+                                                logf(1.f+FFABS(d)*imax)
+                                                ) :
+                                           powf(progress, 1.f +
+                                                logf(2.f-FFABS(d)*imax)
+                                                );
+        break;
+    }
+    case HLSLICE:
+    case HRSLICE:
+        for (int x = 0; x < w; x++) {
+            const float ww = w;
+            float ss;
+            if (t == HLSLICE) {
+                const float smooth = smoothstep(-0.5f, 0.f, x / ww - progress * 1.5f);
+                ss = smooth <= fract(10.f * x / ww) ? 0.f : 1.f;
+            } else {
+                const float xx = (ww - 1 - x) / ww;
+                const float smooth = smoothstep(-0.5f, 0.f, xx - progress * 1.5f);
+                ss = smooth <= fract(10.f * xx) ? 0.f : 1.f;
+            }
+            m[x] = ss;
+        }
+        bound = 1;
+        break;
+    case FADEGRAYS:
+        set[0] = smoothstep(1.f-phase, 1.f, progress);
+        set[1] = smoothstep(phase, 1.f, progress);
+        set[2] = progress;
+        for (int k = 0; k < 3; k++)
+            set[3 + k] = 1.f - set[k];
+        break;
+    }
+
+    for (int y = start; y < end; y++) {
+        float one = progress;
+        if (v && (t != SMOOTHLEFT && t != SMOOTHRIGHT && t != VERTOPEN && t != VERTCLOSE || y == start) && t != CIRCLECROP && t != DISSOLVE) {
+            const float *from = v + (t == SMOOTHLEFT || t == SMOOTHRIGHT || t == VERTOPEN || t == VERTCLOSE ? 0 : (size_t)y * w);
+            if (t == RADIAL) {
+                for (int x = 0; x < w; x++) {
+                    const float smooth = from[x] -
+                                         (progress - 0.5f) * (M_PI * 2.5f);
+                    m[w + x] = smooth;
+                }
+                from = m + w;
+            }
+            ouro_xfstep((const uint32_t *)from, w, (const uint32_t *)&p, 1, (uint32_t *)m, w);
+        }
+        switch (t) {
+        case SMOOTHUP: {
+            const float h = height;
+            const float smooth = 1.f + y / h - progress * 2.f;
+            one = smoothstep(0.f, 1.f, smooth);
+            break;
+        }
+        case SMOOTHDOWN: {
+            const float h = height;
+            const float smooth = 1.f + (h - 1 - y) / h - progress * 2.f;
+            one = smoothstep(0.f, 1.f, smooth);
+            break;
+        }
+        case HORZOPEN: {
+            const float h2 = height / 2.0;
+            const float smooth = 2.f - fabsf((y - h2) / h2) - progress * 2.f;
+            one = smoothstep(0.f, 1.f, smooth);
+            break;
+        }
+        case HORZCLOSE: {
+            const float h2 = height / 2.0;
+            const float smooth = 1.f + fabsf((y - h2) / h2) - progress * 2.f;
+            one = smoothstep(0.f, 1.f, smooth);
+            break;
+        }
+        case VUSLICE: {
+            const float h = height;
+            const float smooth = smoothstep(-0.5f, 0.f, y / h - progress * 1.5f);
+            one = smooth <= fract(10.f * y / h) ? 0.f : 1.f;
+            break;
+        }
+        case VDSLICE: {
+            const float h = height;
+            const float yy = (h - 1 - y) / h;
+            const float smooth = smoothstep(-0.5f, 0.f, yy - progress * 1.5f);
+            one = smooth <= fract(10.f * yy) ? 0.f : 1.f;
+            break;
+        }
+        case DISTANCE:
+            memset(m, 0, w * sizeof(*m));
+            for (int k = 0; k < s->nb_planes; k++) {
+                const uint8_t *x0 = a->data[k] + y * a->linesize[k], *x1 = b->data[k] + y * b->linesize[k];
+                if (wide)
+                    ouro_xfdist16((const uint16_t *)x0, w, (const uint16_t *)x1, w, (const uint32_t *)&max, 1, (uint32_t *)m, w);
+                else
+                    ouro_xfdist8(x0, w, x1, w, (const uint32_t *)&max, 1, (uint32_t *)m, w);
+            }
+            break;
+        case FADEGRAYS:
+            if (s->is_rgb)
+                for (int k = 0; k < 2; k++) {
+                    const AVFrame *f = k ? b : a;
+                    const uint8_t *c[3];
+                    for (int j = 0; j < 3; j++)
+                        c[j] = f->data[j] + y * f->linesize[j];
+                    if (wide)
+                        ouro_xfgrey16((const uint16_t *)c[0], w, (const uint16_t *)c[1], w, (const uint16_t *)c[2], w, (uint16_t *)row[k], w);
+                    else
+                        ouro_xfgrey8(c[0], w, c[1], w, c[2], w, row[k], w);
+                }
+            break;
+        }
+        for (int k = 0; k < s->nb_planes; k++) {
+            const uint8_t *xf0 = a->data[k] + y * a->linesize[k], *xf1 = b->data[k] + y * b->linesize[k], *g[2] = { row[0], row[1] };
+            const uint8_t *below = xf0, *above = xf1;
+            const uint32_t *at = (const uint32_t *)m;
+            uint8_t *dst = out->data[k] + y * out->linesize[k];
+
+            switch (t) {
+            case VUSLICE:
+            case VDSLICE:
+                memcpy(dst, one == 1.f ? xf1 : xf0, bytes);
+                break;
+            case FADEFAST:
+            case FADESLOW:
+                if (wide) {
+                    ouro_bilnear16((const uint16_t *)xf0, w, (const uint16_t *)xf1, w, (const uint32_t *)m + 2 * w, size, (uint32_t *)m, w);
+                    ouro_xfmix16((const uint16_t *)xf0, w, (const uint16_t *)xf1, w, (const uint32_t *)m, w, (uint16_t *)dst, w);
+                } else {
+                    ouro_bilnear8(xf0, w, xf1, w, (const uint32_t *)m + 2 * w, size, (uint32_t *)m, w);
+                    ouro_xfmix8(xf0, w, xf1, w, (const uint32_t *)m, w, dst, w);
+                }
+                break;
+            case FADEGRAYS:
+                if (k == 3 || !k && !s->is_rgb) {
+                    g[0] = xf0;
+                    g[1] = xf1;
+                } else if (!s->is_rgb && y == start && k == 1) {
+                    ouro_fill(row[0], (s->max_value + 1) / 2, w, wide);
+                    ouro_fill(row[1], (s->max_value + 1) / 2, w, wide);
+                }
+                if (wide)
+                    ouro_xfover16((const uint16_t *)xf0, w, (const uint16_t *)xf1, w, (const uint16_t *)g[0], w, (const uint16_t *)g[1], w, (const uint32_t *)set, 6, (uint16_t *)dst, w);
+                else
+                    ouro_xfover8(xf0, w, xf1, w, g[0], w, g[1], w, (const uint32_t *)set, 6, dst, w);
+                break;
+            case CIRCLECROP:
+            case DISSOLVE:
+            case HLSLICE:
+            case HRSLICE:
+            case DISTANCE:
+                if (t == CIRCLECROP) {
+                    if (progress < 0.5f)
+                        below = xf1;
+                    ouro_fill(row[0], s->black[k], w, wide);
+                    above = row[0];
+                } else if (t == DISSOLVE)
+                    FFSWAP(const uint8_t *, below, above);
+                if (t == CIRCLECROP || t == DISSOLVE)
+                    at = (const uint32_t *)v + (size_t)y * w;
+                if (wide)
+                    ouro_xfpick16((const uint16_t *)below, w, (const uint16_t *)above, w, at, w, &bound, 1, (uint16_t *)(t == DISTANCE ? row[0] : dst), w);
+                else
+                    ouro_xfpick8(below, w, above, w, at, w, &bound, 1, t == DISTANCE ? row[0] : dst, w);
+                if (t != DISTANCE)
+                    break;
+                xf0 = row[0];
+                av_fallthrough;
+            case SMOOTHUP:
+            case SMOOTHDOWN:
+            case HORZOPEN:
+            case HORZCLOSE: {
+                const float q[2] = { one, 1.f - one };
+                if (t != DISTANCE)
+                    FFSWAP(const uint8_t *, xf0, xf1);
+                if (wide)
+                    ouro_xffade16((const uint16_t *)xf0, w, (const uint16_t *)xf1, w, (const uint32_t *)q, 2, (uint16_t *)dst, w);
+                else
+                    ouro_xffade8(xf0, w, xf1, w, (const uint32_t *)q, 2, dst, w);
+                break;
+            }
+            default:
+                if (t != CIRCLEOPEN)
+                    FFSWAP(const uint8_t *, xf0, xf1);
+                if (wide)
+                    ouro_xfmix16((const uint16_t *)xf0, w, (const uint16_t *)xf1, w, (const uint32_t *)m, w, (uint16_t *)dst, w);
+                else
+                    ouro_xfmix8(xf0, w, xf1, w, (const uint32_t *)m, w, dst, w);
+            }
+        }
+    }
+    av_free(room);
+    return 1;
+}
+#endif
+
 static int config_output(AVFilterLink *outlink)
 {
     AVFilterContext *ctx = outlink->src;
@@ -2184,6 +2548,9 @@ static int config_output(AVFilterLink *outlink)
         if (ret < 0)
             return ret;
     }
+#ifdef OURO_LOOPS
+    ouro_prepare(s, outlink->w, outlink->h);
+#endif
 
     return 0;
 }
@@ -2196,6 +2563,10 @@ static int xfade_slice(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
     int slice_start = ff_slice_pos(outlink->h, jobnr, nb_jobs);
     int slice_end   = ff_slice_pos(outlink->h, jobnr + 1, nb_jobs);
 
+#ifdef OURO_LOOPS
+    if (xfade_ouro(s, td->xf[0], td->xf[1], td->out, td->progress, slice_start, slice_end))
+        return 0;
+#endif
     s->transitionf(ctx, td->xf[0], td->xf[1], td->out, td->progress, slice_start, slice_end, jobnr);
 
     return 0;

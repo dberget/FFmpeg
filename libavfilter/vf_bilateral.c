@@ -21,6 +21,8 @@
  * SOFTWARE.
  */
 
+#define OURO_X86 1
+#include "libavfilter/ouro/ouro.h"
 #include "libavutil/imgutils.h"
 #include "libavutil/mem.h"
 #include "libavutil/opt.h"
@@ -347,6 +349,115 @@ static void bilateralo_##name(BilateralContext *s, AVFrame *out, AVFrame *in, \
 BILATERAL_O(uint8_t, byte)
 BILATERAL_O(uint16_t, word)
 
+#ifdef OURO_LOOPS
+#include "ouro/ouro_bilback.h"
+#include "ouro/ouro_bildown.h"
+#include "ouro/ouro_bilnear16.h"
+#include "ouro/ouro_bilnear8.h"
+#include "ouro/ouro_bilreal16.h"
+#include "ouro/ouro_bilreal8.h"
+#include "ouro/ouro_bilrow.h"
+#include "ouro/ouro_bilturn.h"
+#include "ouro/ouro_bilup.h"
+
+/* In a row each pixel waits for the one before, so 16 rows go side by side. */
+#define OURO_ROWS 16
+
+static void ouro_near(const BilateralContext *s, const uint8_t *a, const uint8_t *b, float *o, int n)
+{
+    if (s->depth <= 8)
+        ouro_bilnear8(a, n, b, n, (const uint32_t *)s->range_table, 1 << s->depth, (uint32_t *)o, n);
+    else
+        ouro_bilnear16((const uint16_t *)a, n, (const uint16_t *)b, n, (const uint32_t *)s->range_table, 1 << s->depth, (uint32_t *)o, n);
+}
+
+static int bilateralh_ouro(BilateralContext *s, const AVFrame *in, int jobnr, int nb_jobs, int plane)
+{
+    const int w = s->planewidth[plane], h = s->planeheight[plane], step = s->depth <= 8 ? 1 : 2;
+    const int start = ff_slice_pos(h, jobnr, nb_jobs), end = ff_slice_pos(h, jobnr + 1, nb_jobs);
+    const int line = FFALIGN(w, 16), wide = FFALIGN(w, 4), whole = w & ~3;
+    const size_t size = (size_t)line * OURO_ROWS;
+    const float inv[2] = { 1.f - s->alpha };
+    const int32_t there[2] = { line, wide }, back[2] = { w, whole };
+    uint32_t y16[16], k16[16], *a, *p, *at, *pt, *o, *m;
+
+    if (start >= end)
+        return 0;
+    a = av_calloc(size, 6 * sizeof(*a));
+    if (!a)
+        return AVERROR(ENOMEM);
+    p = a + size; at = p + size; pt = at + size; o = pt + size; m = o + size;
+    for (int y = start; y < end; y += OURO_ROWS) {
+        const int n = FFMIN(OURO_ROWS, end - y);
+        uint32_t *to[2] = { (uint32_t *)s->img_temp[plane] + (size_t)y * w, (uint32_t *)s->map_factor_a[plane] + (size_t)y * w };
+        const uint32_t *from[2] = { o, m };
+        for (int k = 0; k < n; k++) {
+            const uint8_t *src = in->data[plane] + (y + k) * in->linesize[plane];
+            if (step == 1)
+                ouro_bilreal8(src, w, p + k * line, w);
+            else
+                ouro_bilreal16((const uint16_t *)src, w, p + k * line, w);
+            if (w > 1)
+                ouro_near(s, src + step, src, (float *)a + k * line + 1, w - 1);
+        }
+        ouro_bilturn(a, size, there, 2, at, wide * 16);
+        ouro_bilturn(p, size, there, 2, pt, wide * 16);
+        ouro_bilrow(at, w * 16, pt, w * 16, (const uint32_t *)inv, 2, o, w * 16, m, w * 16, y16, 16, k16, 16);
+        for (int i = 0; i < 2; i++) {
+            const int first = n == OURO_ROWS ? whole : 0;
+            if (first)
+                ouro_bilback(from[i], w * 16, back, 2, to[i], (size_t)w * OURO_ROWS);
+            for (int k = 0; k < n; k++)
+                for (int x = first; x < w; x++)
+                    to[i][(size_t)k * w + x] = from[i][16 * x + k];
+        }
+    }
+    av_free(a);
+    return 0;
+}
+
+static int bilateralv_ouro(BilateralContext *s, const AVFrame *in, int jobnr, int nb_jobs, int plane)
+{
+    const int w = s->planewidth[plane], h = s->planeheight[plane], step = s->depth <= 8 ? 1 : 2;
+    const int start = ff_slice_pos(w, jobnr, nb_jobs), end = ff_slice_pos(w, jobnr + 1, nb_jobs), n = end - start;
+    const ptrdiff_t linesize = in->linesize[plane];
+    const uint8_t *src = in->data[plane] + start * step;
+    const uint32_t *t = (const uint32_t *)s->img_temp[plane] + start, *f = (const uint32_t *)s->map_factor_a[plane] + start;
+    uint32_t *o = (uint32_t *)s->img_out_f[plane] + start, *m = (uint32_t *)s->map_factor_b[plane] + start;
+    uint32_t *yp = (uint32_t *)s->slice_factor_b[plane] + start, *fp = (uint32_t *)s->line_factor_b[plane] + start;
+    const float inv[2] = { 1.f - s->alpha };
+    const size_t last = (size_t)(h - 1) * w;
+    uint32_t *a;
+
+    if (n <= 0)
+        return 0;
+    a = av_malloc_array(n, sizeof(*a));
+    if (!a)
+        return AVERROR(ENOMEM);
+    memcpy(o, t, n * sizeof(*o));
+    memcpy(m, f, n * sizeof(*m));
+    for (int y = 1; y < h; y++) {
+        const size_t at = (size_t)y * w;
+        ouro_near(s, src + y * linesize, src + (y - 1) * linesize, (float *)a, n);
+        ouro_bildown(a, n, t + at, n, f + at, n, o + at - w, n, m + at - w, n, (const uint32_t *)inv, 2, o + at, n, m + at, n);
+    }
+    memcpy(yp, t + last, n * sizeof(*yp));
+    memcpy(fp, f + last, n * sizeof(*fp));
+    for (int x = 0; x < n; x++) {
+        float *sum = (float *)m + last + x, *out = (float *)o + last + x;
+        *sum = *sum + ((float *)fp)[x];
+        *out = (*out + ((float *)yp)[x]) / *sum;
+    }
+    for (int y = h - 2; y >= 0; y--) {
+        const size_t at = (size_t)y * w;
+        ouro_near(s, src + y * linesize, src + (y + 1) * linesize, (float *)a, n);
+        ouro_bilup(a, n, t + at, n, f + at, n, (const uint32_t *)inv, 2, yp, n, fp, n, o + at, n, m + at, n);
+    }
+    av_free(a);
+    return 0;
+}
+#endif
+
 static int bilateralh_planes(AVFilterContext *ctx, void *arg,
                              int jobnr, int nb_jobs)
 {
@@ -359,6 +470,10 @@ static int bilateralh_planes(AVFilterContext *ctx, void *arg,
         if (!(s->planes & (1 << plane)))
             continue;
 
+#ifdef OURO_LOOPS
+        if (bilateralh_ouro(s, in, jobnr, nb_jobs, plane) >= 0)
+            continue;
+#endif
         if (s->depth <= 8)
            bilateralh_byte(s, out, in, jobnr, nb_jobs, plane);
         else
@@ -380,6 +495,10 @@ static int bilateralv_planes(AVFilterContext *ctx, void *arg,
         if (!(s->planes & (1 << plane)))
             continue;
 
+#ifdef OURO_LOOPS
+        if (bilateralv_ouro(s, in, jobnr, nb_jobs, plane) >= 0)
+            continue;
+#endif
         if (s->depth <= 8)
            bilateralv_byte(s, out, in, jobnr, nb_jobs, plane);
         else

@@ -23,6 +23,11 @@
  * tonemap algorithms
  */
 
+#define OURO_X86 1
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include "libavutil/mem.h"
+#endif
 #include <float.h>
 #include <stdio.h>
 
@@ -172,6 +177,76 @@ static void tonemap(TonemapContext *s, AVFrame *out, const AVFrame *in,
     *b_out *= sig / sig_orig;
 }
 
+#ifdef OURO_LOOPS
+#include "ouro/ouro_tmclip.h"
+#include "ouro/ouro_tmhable.h"
+#include "ouro/ouro_tmmobius.h"
+#include "ouro/ouro_tmodd.h"
+
+/* One row through the curve, if it is one of those that are worked out in floats alone; else 0, and nothing is written. */
+static int tonemap_row_ouro(TonemapContext *s, AVFrame *out, const AVFrame *in, const AVPixFmtDescriptor *desc, int y, double peak, float *room)
+{
+    const int n = out->width;
+    const float *from[3];
+    float *to[3], q[4];
+    int32_t odd = 0;
+
+    if (s->tonemap != TONEMAP_HABLE && s->tonemap != TONEMAP_MOBIUS && (s->tonemap != TONEMAP_CLIP || (float)s->param != s->param) || n < 1)
+        return 0;
+    for (int k = 0; k < 3; k++) {
+        const int c = desc->comp[k].plane;
+        if (desc->comp[c].step != sizeof(float))
+            return 0;
+        from[k] = (const float *)(in->data[c] + y * in->linesize[c]);
+        to[k]   = (float *)(out->data[c] + y * out->linesize[c]);
+        ouro_tmodd((const uint32_t *)from[k], n, &odd, 1);
+        if (odd) /* endless ones and what is no number */
+            return 0;
+    }
+    if (s->desat > 0) {
+        float *r_out = room, *g_out = room + n, *b_out = room + 2 * n;
+        const double desat = s->desat;
+        const AVLumaCoefficients *coeffs = s->coeffs;
+        for (int x = 0; x < n; x++) {
+            const float *r_in = from[0] + x, *g_in = from[1] + x, *b_in = from[2] + x;
+            float luma = av_q2d(coeffs->cr) * *r_in + av_q2d(coeffs->cg) * *g_in + av_q2d(coeffs->cb) * *b_in;
+            float overbright = FFMAX(luma - desat, 1e-6) / FFMAX(luma, 1e-6);
+            r_out[x] = MIX(*r_in, luma, overbright);
+            g_out[x] = MIX(*g_in, luma, overbright);
+            b_out[x] = MIX(*b_in, luma, overbright);
+        }
+        for (int k = 0; k < 3; k++) {
+            from[k] = room + k * n;
+            ouro_tmodd((const uint32_t *)from[k], n, &odd, 1);
+            if (odd)
+                return 0;
+        }
+    }
+    switch (s->tonemap) {
+    case TONEMAP_HABLE:
+        q[0] = hable(peak);
+        ouro_tmhable((const uint32_t *)from[0], n, (const uint32_t *)from[1], n, (const uint32_t *)from[2], n, (const uint32_t *)q, 1,
+                     (uint32_t *)to[0], n, (uint32_t *)to[1], n, (uint32_t *)to[2], n);
+        break;
+    case TONEMAP_CLIP:
+        q[0] = s->param;
+        ouro_tmclip((const uint32_t *)from[0], n, (const uint32_t *)from[1], n, (const uint32_t *)from[2], n, (const uint32_t *)q, 1,
+                    (uint32_t *)to[0], n, (uint32_t *)to[1], n, (uint32_t *)to[2], n);
+        break;
+    default: {
+        const float j = s->param, a = -j * j * (peak - 1.0f) / (j * j - 2.0f * j + peak), b = (j * j - 2.0f * j * peak + peak) / FFMAX(peak - 1.0f, 1e-6);
+        q[0] = j;
+        q[1] = (b * b + 2.0f * b * j + j * j) / (b - a);
+        q[2] = a;
+        q[3] = b;
+        ouro_tmmobius((const uint32_t *)from[0], n, (const uint32_t *)from[1], n, (const uint32_t *)from[2], n, (const uint32_t *)q, 4,
+                      (uint32_t *)to[0], n, (uint32_t *)to[1], n, (uint32_t *)to[2], n);
+    }
+    }
+    return 1;
+}
+#endif
+
 typedef struct ThreadData {
     AVFrame *in, *out;
     const AVPixFmtDescriptor *desc;
@@ -189,6 +264,18 @@ static int tonemap_slice(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs
     const int slice_end = ff_slice_pos(in->height, jobnr + 1, nb_jobs);
     double peak = td->peak;
 
+#ifdef OURO_LOOPS
+    float *room = av_malloc_array(out->width, 3 * sizeof(*room));
+
+    for (int y = slice_start; room && y < slice_end; y++)
+        if (!tonemap_row_ouro(s, out, in, desc, y, peak, room))
+            for (int x = 0; x < out->width; x++)
+                tonemap(s, out, in, desc, x, y, peak);
+    if (room) {
+        av_free(room);
+        return 0;
+    }
+#endif
     for (int y = slice_start; y < slice_end; y++)
         for (int x = 0; x < out->width; x++)
             tonemap(s, out, in, desc, x, y, peak);
