@@ -19,6 +19,9 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#define OURO_X86 1 /* its loops are there for x86-64, too */
+#include "libavfilter/ouro/ouro.h"
+
 /**
  * @file
  * rotation filter, partially based on the tests/rotozoom.c program
@@ -409,6 +412,50 @@ static av_always_inline void simple_rotate(uint8_t *dst, const uint8_t *src, int
     }
 }
 
+#ifdef OURO_LOOPS
+#include "ouro/ouro_rotate1.h"
+
+/* first and last of the i in 0..n-1 with lo <= v + i * step < hi */
+static void part_inside(int64_t v, int64_t step, int64_t lo, int64_t hi, int *first, int *last)
+{
+    int64_t a = 0, b = *last;
+    if (step < 0) { /* the other way round: lo < hi stays, both borders go to whole numbers */
+        const int64_t l = 1 - hi;
+        v = -v;
+        hi = 1 - lo;
+        lo = l;
+        step = -step;
+    }
+    if (!step) {
+        if (v < lo || v >= hi)
+            b = -1;
+    } else {
+        if (v < lo)
+            a = (lo - v + step - 1) / step;
+        b = v >= hi ? -1 : FFMIN(b, (hi - 1 - v) / step);
+    }
+    *first = FFMAX(*first, FFMIN(a, INT32_MAX));
+    *last = b;
+}
+
+static void rotate_row(uint8_t *dst, const uint8_t *src, int line, int inw, int inh, int outw, int x, int y, int c, int s)
+{
+    int32_t p0[1024 + 64], p1[1024 + 64], gx[1024 + 64];
+    uint16_t a[1024 + 64], b[1024 + 64];
+    uint8_t to[1024 + 64];
+    int first = 0, last = outw - 1;
+
+    part_inside(x,  c, -65536, (inw + 1) * (int64_t)65536, &first, &last);
+    part_inside(y, -s, -65536, (inh + 1) * (int64_t)65536, &first, &last);
+    for (int i = first; i <= last; i += 1024) {
+        const int n = FFMIN(1024, last - i + 1);
+        const int32_t set[8] = { x + i * (int64_t)c, y - i * (int64_t)s, c, s, line, n, inw - 1, inh - 1 };
+        ouro_rotate1(src, line * (int64_t)(inh - 1) + inw, set, 8, to, 1024, p0, 1024, p1, 1024, gx, 1024, a, 1024, b, 1024);
+        memcpy(dst + i, to, n);
+    }
+}
+#endif
+
 static int filter_slice(AVFilterContext *ctx, void *arg, int job, int nb_jobs)
 {
     ThreadData *td = arg;
@@ -446,6 +493,12 @@ static int filter_slice(AVFilterContext *ctx, void *arg, int job, int nb_jobs)
             simple_rotate(out->data[plane] + j * out->linesize[plane],
                            in->data[plane] + (outh-j-1) * rot->draw.pixelstep[plane],
                           in->linesize[plane], 3, rot->draw.pixelstep[plane], outw);
+#ifdef OURO_LOOPS
+        } else if (rot->use_bilinear && rot->interpolate_bilinear == interpolate_bilinear8 && rot->draw.pixelstep[plane] == 1 &&
+                   inw >= 2 && inw <= 8192 && inh <= 8192 && outw <= 16384 && outh <= 16384 &&
+                   in->linesize[plane] > 0 && in->linesize[plane] <= 65535 && in->linesize[plane] * (int64_t)inh <= INT32_MAX) {
+            rotate_row(out->data[plane] + j * (ptrdiff_t)out->linesize[plane], in->data[plane], in->linesize[plane], inw, inh, outw, x, y, c, s);
+#endif
         } else {
 
         for (i = 0; i < outw; i++) {

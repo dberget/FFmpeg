@@ -19,6 +19,9 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#define OURO_X86 1 /* it holds for x86-64, too */
+#include "libavfilter/ouro/ouro.h"
+
 /**
  * @file
  * Box and grid drawing filters. Also a nice template for a filter
@@ -216,6 +219,54 @@ static void draw_region_rgb_packed(AVFrame *frame, DrawBoxContext *ctx, int left
     }
 }
 
+#ifdef OURO_LOOPS
+static av_pure int pixel_belongs(DrawBoxContext *ctx, int x, int y)
+{
+    return 1;
+}
+
+/* A rectangle all of whose pixels are drawn. What a pixel becomes hangs on its value alone, so it is worked out once for each value. */
+static void draw_rect(AVFrame *frame, DrawBoxContext *ctx, int left, int top, int right, int down)
+{
+    uint8_t to[3][256];
+    const double alpha = (double)ctx->yuv_color[A] / 255;
+
+    left = FFMAX(left, 0);
+    top = FFMAX(top, 0);
+    right = FFMIN(right, frame->width);
+    down = FFMIN(down, frame->height);
+    if (left >= right || top >= down)
+        return;
+    if (ctx->draw_region != draw_region || ctx->invert_color || (ctx->have_alpha && ctx->replace)) {
+        ctx->draw_region(frame, ctx, left, top, right, down, pixel_belongs);
+        return;
+    }
+    if (ctx->yuv_color[A] < 255)
+        for (int v = 0; v < 256; v++) {
+            to[0][v] = (1 - alpha) * v + alpha * ctx->yuv_color[Y];
+            to[1][v] = (1 - alpha) * v + alpha * ctx->yuv_color[U];
+            to[2][v] = (1 - alpha) * v + alpha * ctx->yuv_color[V];
+        }
+    for (int y = top; y < down; y++) {
+        unsigned char *row[3];
+        ASSIGN_THREE_CHANNELS
+        if (ctx->yuv_color[A] == 255) {
+            const int l = left >> ctx->hsub, n = ((right - 1) >> ctx->hsub) + 1 - l;
+            memset(row[0] + left, ctx->yuv_color[Y], right - left);
+            memset(row[1] + l, ctx->yuv_color[U], n);
+            memset(row[2] + l, ctx->yuv_color[V], n);
+        } else {
+            for (int x = left; x < right; x++)
+                row[0][x] = to[0][row[0][x]];
+            for (int x = left; x < right; x++) {
+                row[1][x >> ctx->hsub] = to[1][row[1][x >> ctx->hsub]];
+                row[2][x >> ctx->hsub] = to[2][row[2][x >> ctx->hsub]];
+            }
+        }
+    }
+}
+#endif
+
 static enum AVFrameSideDataType box_source_string_parse(const char *box_source_string)
 {
     av_assert0(box_source_string);
@@ -398,6 +449,22 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *frame)
             s->w = bbox->w;
         }
 
+#ifdef OURO_LOOPS
+        /* The four sides, each pixel once */
+        if (s->w > 0 && s->h > 0 && s->thickness > 0 && s->x > -(1 << 24) && s->x < 1 << 24 && s->y > -(1 << 24) && s->y < 1 << 24 &&
+            s->w < 1 << 24 && s->h < 1 << 24) {
+            const int x1 = s->x + s->w, y1 = s->y + s->h, t = s->thickness;
+            if (t >= (s->w + 1) / 2 || t >= (s->h + 1) / 2) {
+                draw_rect(frame, s, s->x, s->y, x1, y1);
+            } else {
+                draw_rect(frame, s, s->x, s->y, x1, s->y + t);
+                draw_rect(frame, s, s->x, s->y + t, s->x + t, y1 - t);
+                draw_rect(frame, s, x1 - t, s->y + t, x1, y1 - t);
+                draw_rect(frame, s, s->x, y1 - t, x1, y1);
+            }
+            continue;
+        }
+#endif
         s->draw_region(frame, s, FFMAX(s->x, 0), FFMAX(s->y, 0), FFMIN(s->x + s->w, frame->width),
                        FFMIN(s->y + s->h, frame->height), pixel_belongs_to_box);
     }
@@ -514,6 +581,25 @@ static int drawgrid_filter_frame(AVFilterLink *inlink, AVFrame *frame)
 {
     DrawBoxContext *drawgrid = inlink->dst->priv;
 
+#ifdef OURO_LOOPS
+    const int w = drawgrid->w, h = drawgrid->h, thick = drawgrid->thickness;
+    if (w > 0 && h > 0 && thick > 0 && drawgrid->x > -(1 << 24) && drawgrid->x < 1 << 24 &&
+        drawgrid->y > -(1 << 24) && drawgrid->y < 1 << 24 && w < 1 << 24 && h < 1 << 24) {
+        if (thick >= w || thick >= h) {
+            draw_rect(frame, drawgrid, 0, 0, frame->width, frame->height);
+        } else {
+            int x0 = drawgrid->x % w, y0 = drawgrid->y % h;
+            x0 -= x0 > 0 ? w : 0; /* the last line that begins at 0 or before */
+            y0 -= y0 > 0 ? h : 0;
+            for (int y = y0; y < frame->height; y += h) {
+                draw_rect(frame, drawgrid, 0, y, frame->width, y + thick);
+                for (int x = x0; x < frame->width; x += w)
+                    draw_rect(frame, drawgrid, x, y + thick, x + thick, y + h);
+            }
+        }
+        return ff_filter_frame(inlink->dst->outputs[0], frame);
+    }
+#endif
     drawgrid->draw_region(frame, drawgrid, 0, 0, frame->width, frame->height, pixel_belongs_to_grid);
 
     return ff_filter_frame(inlink->dst->outputs[0], frame);

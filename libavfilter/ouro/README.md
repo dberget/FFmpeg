@@ -1,8 +1,8 @@
 # Faster loops for the video filters
 
-FFmpeg 9.0.2 with the hot loops of about 55 source files of video filters written again: 52 loops in Ouro, a small language for finding fast programs, the others in C with NEON. Same pictures, less time.
+FFmpeg 9.0.2 with the hot loops of about 59 source files of video filters written again: 55 loops in Ouro, a small language for finding fast programs, the others in C with NEON. Same pictures, less time.
 
-**On arm64 Macs, and 20 of the loops on x86-64 Linux.** Everywhere else, and with `--extra-cflags=-DNO_OURO_LOOPS`, FFmpeg's own lines are compiled as they were. No line of FFmpeg was taken out: every change stands between `#ifdef OURO_LOOPS`, which [ouro.h](ouro.h) sets.
+**On arm64 Macs, and 23 of the loops on x86-64 Linux.** Everywhere else, and with `--extra-cflags=-DNO_OURO_LOOPS`, FFmpeg's own lines are compiled as they were. No line of FFmpeg was taken out: every change stands between `#ifdef OURO_LOOPS`, which [ouro.h](ouro.h) sets.
 
 - `NAME.S` is the machine code for arm64 that Ouro made of a loop, `NAME.h` how it is called and what it counts on.
 - `x86/` has each loop twice, made by clang out of what Ouro wrote: for AVX2 and for any x86-64. [x86/pick.c](x86/pick.c) asks which the chip can run.
@@ -14,8 +14,8 @@ As ever: `./configure && make`. Nothing else is needed, the machine code lies he
 
 ## Checked
 
-- 157 settings of the filters on 7 kinds of input, against FFmpeg 9.0.2: the same pictures and messages in all 1,076 cases that FFmpeg accepts; the other 23 it refuses itself.
-- FFmpeg's own tests, those that need no samples and five for yadif: 2,860 on an arm64 Mac, none failed, with the loops and with `NO_OURO_LOOPS`. On x86-64 Linux with gcc: 2,854, none failed, with AVX2 and with `CPUFLAGS=0`, which takes the code for any chip. The 1,076 comparisons were made there both ways, too.
+- 171 settings of the filters on 7 kinds of input, against FFmpeg 9.0.2: the same pictures and messages in all 1,174 cases that FFmpeg accepts; the other 23 it refuses itself.
+- FFmpeg's own tests, those that need no samples and five for yadif: 2,860 on an arm64 Mac, none failed, with the loops and with `NO_OURO_LOOPS`. On x86-64 Linux with gcc: 2,854, none failed, with AVX2 and with `CPUFLAGS=0`, which takes the code for any chip. The 1,174 comparisons were made there both ways, too.
 - One of these tests, `fate-source`, lists the source files without FFmpeg's text at their top. The files of this folder are on its list now (`tests/ref/fate/source`).
 - The loops in Ouro ran on rows that end right before a closed page, for every length up to 1200: none touches anything outside of what its caller hands it.
 - Not checked: long runs, other Macs than an M3 Pro, other x86-64 chips than an AMD Ryzen 7 5700X.
@@ -32,6 +32,7 @@ Whole runs of `ffmpeg -i clip.mpg -vf FILTER -f null -` on ten seconds of 1080i,
 | vmafmotion | 1686 ms | 226 ms | 7.5 |
 | tmedian | 797 ms | 129 ms | 6.2 |
 | amplify | 727 ms | 130 ms | 5.6 |
+| drawgrid=w=40:h=40 | 841 ms | 158 ms | 5.3 |
 | bitplanenoise | 628 ms | 121 ms | 5.2 |
 | dilation | 682 ms | 133 ms | 5.1 |
 | erosion | 701 ms | 138 ms | 5.1 |
@@ -54,6 +55,7 @@ Whole runs of `ffmpeg -i clip.mpg -vf FILTER -f null -` on ten seconds of 1080i,
 | inflate | 283 ms | 129 ms | 2.2 |
 | entropy | 655 ms | 306 ms | 2.1 |
 | estdif | 8022 ms | 4039 ms | 2.0 |
+| rotate=.3 | 770 ms | 390 ms | 2.0 |
 | chromakey | 1573 ms | 842 ms | 1.9 |
 | photosensitivity | 529 ms | 279 ms | 1.9 |
 | kirsch | 291 ms | 160 ms | 1.8 |
@@ -69,11 +71,13 @@ Whole runs of `ffmpeg -i clip.mpg -vf FILTER -f null -` on ten seconds of 1080i,
 | tlut2 | 167 ms | 117 ms | 1.4 |
 | rgbashift | 205 ms | 146 ms | 1.4 |
 | lutrgb | 183 ms | 130 ms | 1.4 |
+| deband | 792 ms | 563 ms | 1.4 |
 | curves | 217 ms | 163 ms | 1.3 |
 | prewitt | 170 ms | 135 ms | 1.3 |
 | sobel | 198 ms | 157 ms | 1.3 |
 | pullup | 188 ms | 150 ms | 1.3 |
 | colormatrix | 166 ms | 128 ms | 1.3 |
+| drawbox=20:20:600:400:red@.5 | 173 ms | 131 ms | 1.3 |
 | convolution | 175 ms | 142 ms | 1.2 |
 | chromahold | 146 ms | 118 ms | 1.2 |
 | scharr | 177 ms | 144 ms | 1.2 |
@@ -82,6 +86,7 @@ Whole runs of `ffmpeg -i clip.mpg -vf FILTER -f null -` on ten seconds of 1080i,
 | oscilloscope | 142 ms | 121 ms | 1.2 |
 | limiter | 144 ms | 123 ms | 1.2 |
 | transpose | 162 ms | 138 ms | 1.2 |
+| perspective | 495 ms | 415 ms | 1.2 |
 | lutyuv | 140 ms | 123 ms | 1.1 |
 | pixelize | 154 ms | 136 ms | 1.1 |
 | epx | 476 ms | 419 ms | 1.1 |
@@ -98,20 +103,25 @@ Under 1.1, so no gain worth the name on this clip: chromashift, hue, freezedetec
 |---|---:|---:|---:|
 | tmedian=radius=3 | 717 ms | 32 ms | 22.3 |
 | tmedian=radius=2 | 391 ms | 29 ms | 13.6 |
+| drawgrid=w=40:h=40 | 189 ms | 25 ms | 7.6 |
 | tmedian | 194 ms | 26 ms | 7.4 |
 | vmafmotion | 317 ms | 47 ms | 6.7 |
 | huesaturation=20:.3 | 203 ms | 50 ms | 4.1 |
 | dilation | 107 ms | 27 ms | 4.0 |
 | erosion | 107 ms | 27 ms | 4.0 |
 | unsharp=5:5:1:5:5:1 | 139 ms | 37 ms | 3.8 |
+| rotate=.3 | 220 ms | 76 ms | 2.9 |
 | unsharp | 101 ms | 36 ms | 2.8 |
+| drawbox=20:20:600:400:red@.5 | 48 ms | 18 ms | 2.7 |
 | inflate | 67 ms | 26 ms | 2.6 |
 | deflate | 68 ms | 27 ms | 2.5 |
 | unsharp=3:3:1 | 80 ms | 33 ms | 2.4 |
 | normalize | 300 ms | 134 ms | 2.3 |
 | bitplanenoise | 76 ms | 35 ms | 2.2 |
 | rgbashift=rh=5:gv=-3 | 57 ms | 31 ms | 1.8 |
+| deband | 128 ms | 77 ms | 1.7 |
 | colormatrix=bt601:bt709 | 39 ms | 24 ms | 1.6 |
+| perspective | 137 ms | 89 ms | 1.5 |
 | chromashift=cbh=5:crv=-3 | 27 ms | 21 ms | 1.3 |
 | edgedetect | 940 ms | 750 ms | 1.3 |
 | blurdetect | 1123 ms | 943 ms | 1.2 |
@@ -120,4 +130,6 @@ Under 1.1, so no gain worth the name on this clip: chromashift, hue, freezedetec
 
 The code for any chip gains as much for tmedian, erosion, dilation, inflate, deflate and bitplanenoise, 1.6 for normalize, 1.4 for rgbashift, 2.7 for unsharp=5:5:1:5:5:1, 3.6 for vmafmotion, 2.1 for huesaturation, 1.5 for colormatrix, and nothing for edgedetect and blurdetect.
 
-Tried there and left out, for it brought nothing or was slower: photosensitivity and dedot. unsharp, vmafmotion, colormatrix, huesaturation and photosensitivity take the loops for 8 bits only, and: unsharp with a matrix of 3x3 or 5x5, colormatrix with yuv420p, huesaturation with all colours, strength 1 and the colours first in a pixel, photosensitivity with skip=1.
+Tried there and left out, for it brought nothing or was slower: photosensitivity and dedot. unsharp, vmafmotion, colormatrix, huesaturation and photosensitivity take the loops for 8 bits only, and: unsharp with a matrix of 3x3 or 5x5, colormatrix with yuv420p, huesaturation with all colours, strength 1 and the colours first in a pixel, photosensitivity with skip=1, rotate with 1 byte a pixel, perspective with linear interpolation, deband with blur and without coupling.
+
+rotate, perspective and deband take their pixels from places that come out of numbers: their guard hands them 150,000 pictures of random size whose last pixel is the last byte that may be read. drawgrid and drawbox are C alone: they draw the lines and no longer ask each pixel whether it is on one.

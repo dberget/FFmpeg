@@ -24,6 +24,9 @@
 #include "libavfilter/ouro/ouro_colormatrix420.h"
 #include "libavfilter/ouro/ouro_huesat4.h"
 #include "libavfilter/ouro/ouro_huesat3.h"
+#include "libavfilter/ouro/ouro_rotate1.h"
+#include "libavfilter/ouro/ouro_perspective.h"
+#include "libavfilter/ouro/ouro_deband8.h"
 
 void ourank3_avx2(const uint8_t *r0, int64_t r0_len, const uint8_t *r1, int64_t r1_len, const uint8_t *r2, int64_t r2_len, uint8_t *dst, int64_t dst_len);
 void ourank3_any(const uint8_t *r0, int64_t r0_len, const uint8_t *r1, int64_t r1_len, const uint8_t *r2, int64_t r2_len, uint8_t *dst, int64_t dst_len);
@@ -223,5 +226,35 @@ void ouro_huesat3(const uint8_t *p, int64_t p_len, const int32_t *m, int64_t m_l
         ouro_huesat3_avx2(p, p_len, m, m_len, out, out_len, q, q_len, r, r_len);
     else
         ouro_huesat3_any(p, p_len, m, m_len, out, out_len, q, q_len, r, r_len);
+}
+
+void ouro_rotate1_avx2(const uint8_t *src, int64_t src_len, const int32_t *set, int64_t set_len, uint8_t *out, int64_t out_len, int32_t *p0, int64_t p0_len, int32_t *p1, int64_t p1_len, int32_t *gx, int64_t gx_len, uint16_t *a, int64_t a_len, uint16_t *b, int64_t b_len);
+void ouro_rotate1_any(const uint8_t *src, int64_t src_len, const int32_t *set, int64_t set_len, uint8_t *out, int64_t out_len, int32_t *p0, int64_t p0_len, int32_t *p1, int64_t p1_len, int32_t *gx, int64_t gx_len, uint16_t *a, int64_t a_len, uint16_t *b, int64_t b_len);
+void ouro_rotate1(const uint8_t *src, int64_t src_len, const int32_t *set, int64_t set_len, uint8_t *out, int64_t out_len, int32_t *p0, int64_t p0_len, int32_t *p1, int64_t p1_len, int32_t *gx, int64_t gx_len, uint16_t *a, int64_t a_len, uint16_t *b, int64_t b_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_rotate1_avx2(src, src_len, set, set_len, out, out_len, p0, p0_len, p1, p1_len, gx, gx_len, a, a_len, b, b_len);
+    else
+        ouro_rotate1_any(src, src_len, set, set_len, out, out_len, p0, p0_len, p1, p1_len, gx, gx_len, a, a_len, b, b_len);
+}
+
+void ouro_perspective_avx2(const uint8_t *src, int64_t src_len, const int32_t *pv, int64_t pv_len, const int32_t *set, int64_t set_len, uint8_t *out, int64_t out_len, int32_t *p0, int64_t p0_len, int32_t *gx, int64_t gx_len, int32_t *gy, int64_t gy_len, uint16_t *a, int64_t a_len, uint16_t *b, int64_t b_len, int32_t *uu, int64_t uu_len, int32_t *vv, int64_t vv_len);
+void ouro_perspective_any(const uint8_t *src, int64_t src_len, const int32_t *pv, int64_t pv_len, const int32_t *set, int64_t set_len, uint8_t *out, int64_t out_len, int32_t *p0, int64_t p0_len, int32_t *gx, int64_t gx_len, int32_t *gy, int64_t gy_len, uint16_t *a, int64_t a_len, uint16_t *b, int64_t b_len, int32_t *uu, int64_t uu_len, int32_t *vv, int64_t vv_len);
+void ouro_perspective(const uint8_t *src, int64_t src_len, const int32_t *pv, int64_t pv_len, const int32_t *set, int64_t set_len, uint8_t *out, int64_t out_len, int32_t *p0, int64_t p0_len, int32_t *gx, int64_t gx_len, int32_t *gy, int64_t gy_len, uint16_t *a, int64_t a_len, uint16_t *b, int64_t b_len, int32_t *uu, int64_t uu_len, int32_t *vv, int64_t vv_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_perspective_avx2(src, src_len, pv, pv_len, set, set_len, out, out_len, p0, p0_len, gx, gx_len, gy, gy_len, a, a_len, b, b_len, uu, uu_len, vv, vv_len);
+    else
+        ouro_perspective_any(src, src_len, pv, pv_len, set, set_len, out, out_len, p0, p0_len, gx, gx_len, gy, gy_len, a, a_len, b, b_len, uu, uu_len, vv, vv_len);
+}
+
+void ouro_deband8_avx2(const uint8_t *src, int64_t src_len, const int32_t *dx, int64_t dx_len, const int32_t *dy, int64_t dy_len, const int32_t *set, int64_t set_len, uint8_t *out, int64_t out_len, int32_t *c0, int64_t c0_len, int32_t *c1, int64_t c1_len, int32_t *r0, int64_t r0_len, int32_t *r1, int64_t r1_len, uint16_t *t, int64_t t_len);
+void ouro_deband8_any(const uint8_t *src, int64_t src_len, const int32_t *dx, int64_t dx_len, const int32_t *dy, int64_t dy_len, const int32_t *set, int64_t set_len, uint8_t *out, int64_t out_len, int32_t *c0, int64_t c0_len, int32_t *c1, int64_t c1_len, int32_t *r0, int64_t r0_len, int32_t *r1, int64_t r1_len, uint16_t *t, int64_t t_len);
+void ouro_deband8(const uint8_t *src, int64_t src_len, const int32_t *dx, int64_t dx_len, const int32_t *dy, int64_t dy_len, const int32_t *set, int64_t set_len, uint8_t *out, int64_t out_len, int32_t *c0, int64_t c0_len, int32_t *c1, int64_t c1_len, int32_t *r0, int64_t r0_len, int32_t *r1, int64_t r1_len, uint16_t *t, int64_t t_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_deband8_avx2(src, src_len, dx, dx_len, dy, dy_len, set, set_len, out, out_len, c0, c0_len, c1, c1_len, r0, r0_len, r1, r1_len, t, t_len);
+    else
+        ouro_deband8_any(src, src_len, dx, dx_len, dy, dy_len, set, set_len, out, out_len, c0, c0_len, c1, c1_len, r0, r0_len, r1, r1_len, t, t_len);
 }
 #endif

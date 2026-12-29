@@ -19,6 +19,9 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#define OURO_X86 1 /* its loops are there for x86-64, too */
+#include "libavfilter/ouro/ouro.h"
+
 #include "libavutil/avassert.h"
 #include "libavutil/eval.h"
 #include "libavutil/imgutils.h"
@@ -427,12 +430,42 @@ static int resample_linear(AVFilterContext *ctx, void *arg,
     return 0;
 }
 
+#ifdef OURO_LOOPS
+#include "ouro/ouro_perspective.h"
+
+static int resample_linear_ouro(AVFilterContext *ctx, void *arg, int job, int nb_jobs)
+{
+    PerspectiveContext *s = ctx->priv;
+    ThreadData *td = arg;
+    const int w = td->w, h = td->h, line = td->src_linesize, start = (h * job) / nb_jobs, end = (h * (job + 1)) / nb_jobs;
+    int32_t p0[1024 + 64], gx[1024 + 64], gy[1024 + 64], uu[1024 + 64], vv[1024 + 64];
+    uint16_t a[1024 + 64], b[1024 + 64];
+    uint8_t to[1024 + 64];
+
+    if (w < 2 || h < 2 || w > 32768 || h > 32768 || line < 0 || line > 65535 || line * (int64_t)h > INT32_MAX)
+        return resample_linear(ctx, arg, job, nb_jobs);
+    for (int y = start; y < end; y++)
+        for (int x = 0; x < w; x += 1024) {
+            const int n = FFMIN(1024, w - x);
+            const int32_t set[6] = { line, w - 1, h - 1, n, td->hsub, td->vsub };
+            ouro_perspective(td->src, line * (int64_t)(h - 1) + w, s->pv[(x << td->hsub) + (y << td->vsub) * s->linesize[0]], 2 * (((n - 1) << td->hsub) + 1),
+                             set, 6, to, 1024, p0, 1024, gx, 1024, gy, 1024, a, 1024, b, 1024, uu, 1024, vv, 1024);
+            memcpy(td->dst + y * (ptrdiff_t)td->dst_linesize + x, to, n);
+        }
+    return 0;
+}
+#endif
+
 static av_cold int init(AVFilterContext *ctx)
 {
     PerspectiveContext *s = ctx->priv;
 
     switch (s->interpolation) {
+#ifdef OURO_LOOPS
+    case LINEAR: s->perspective = resample_linear_ouro; break;
+#else
     case LINEAR: s->perspective = resample_linear; break;
+#endif
     case CUBIC:  s->perspective = resample_cubic;  break;
     }
 

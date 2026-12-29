@@ -21,6 +21,9 @@
  * SOFTWARE.
  */
 
+#define OURO_X86 1 /* its loops are there for x86-64, too */
+#include "libavfilter/ouro/ouro.h"
+
 #include "libavutil/mem.h"
 #include "libavutil/opt.h"
 #include "libavutil/pixdesc.h"
@@ -180,6 +183,38 @@ static int deband_8_c(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
 
     return 0;
 }
+
+#ifdef OURO_LOOPS
+#include "ouro/ouro_deband8.h"
+
+static int deband_8_ouro(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
+{
+    DebandContext *s = ctx->priv;
+    ThreadData *td = arg;
+    int32_t c0[1024 + 64], c1[1024 + 64], r0[1024 + 64], r1[1024 + 64];
+    uint16_t t[1024 + 64];
+    uint8_t to[1024 + 64];
+
+    for (int p = 0; p < s->nb_components; p++) {
+        const int w = s->planewidth[p], h = s->planeheight[p], line = td->in->linesize[p], thr = s->thr[p];
+        if (!s->blur || w < 1 || w > 32768 || h > 32768 || line < 0 || line > 65535 || thr < 0 || thr > 65535 || line * (int64_t)h > INT32_MAX)
+            return deband_8_c(ctx, arg, jobnr, nb_jobs);
+    }
+    for (int p = 0; p < s->nb_components; p++) {
+        const int w = s->planewidth[p], h = s->planeheight[p], line = td->in->linesize[p];
+        const int start = ff_slice_pos(h, jobnr, nb_jobs), end = ff_slice_pos(h, jobnr + 1, nb_jobs);
+        for (int y = start; y < end; y++)
+            for (int x = 0; x < w; x += 1024) {
+                const int n = FFMIN(1024, w - x), pos = y * s->planewidth[0] + x;
+                const int32_t set[7] = { line, w - 1, h - 1, y, s->thr[p], n, x };
+                ouro_deband8(td->in->data[p], line * (int64_t)(h - 1) + w, s->x_pos + pos, n, s->y_pos + pos, n, set, 7,
+                             to, 1024, c0, 1024, c1, 1024, r0, 1024, r1, 1024, t, 1024);
+                memcpy(td->out->data[p] + y * (ptrdiff_t)td->out->linesize[p] + x, to, n);
+            }
+    }
+    return 0;
+}
+#endif
 
 static int deband_8_coupling_c(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
 {
@@ -383,7 +418,11 @@ static int config_input(AVFilterLink *inlink)
     if (s->coupling)
         s->deband = desc->comp[0].depth > 8 ? deband_16_coupling_c : deband_8_coupling_c;
     else
+#ifdef OURO_LOOPS
+        s->deband = desc->comp[0].depth > 8 ? deband_16_c : deband_8_ouro;
+#else
         s->deband = desc->comp[0].depth > 8 ? deband_16_c : deband_8_c;
+#endif
 
     s->thr[0] = ((1 << desc->comp[0].depth) - 1) * s->threshold[0];
     s->thr[1] = ((1 << desc->comp[1].depth) - 1) * s->threshold[1];

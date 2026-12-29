@@ -20,6 +20,8 @@ libavfilter/ouro/ouro_atadenoise.S
 libavfilter/ouro/ouro_atadenoise.h
 libavfilter/ouro/ouro_colormatrix420.S
 libavfilter/ouro/ouro_colormatrix420.h
+libavfilter/ouro/ouro_deband8.S
+libavfilter/ouro/ouro_deband8.h
 libavfilter/ouro/ouro_dedot.S
 libavfilter/ouro/ouro_dedot.h
 libavfilter/ouro/ouro_deflate.S
@@ -54,6 +56,10 @@ libavfilter/ouro/ouro_non_maximum.S
 libavfilter/ouro/ouro_non_maximum.h
 libavfilter/ouro/ouro_normalize.S
 libavfilter/ouro/ouro_normalize.h
+libavfilter/ouro/ouro_perspective.S
+libavfilter/ouro/ouro_perspective.h
+libavfilter/ouro/ouro_rotate1.S
+libavfilter/ouro/ouro_rotate1.h
 libavfilter/ouro/ouro_scene_sad.S
 libavfilter/ouro/ouro_scene_sad.h
 libavfilter/ouro/ouro_sums3.S
@@ -126,6 +132,8 @@ libavfilter/ouro/x86/ourank7_any.S
 libavfilter/ouro/x86/ourank7_avx2.S
 libavfilter/ouro/x86/ouro_colormatrix420_any.S
 libavfilter/ouro/x86/ouro_colormatrix420_avx2.S
+libavfilter/ouro/x86/ouro_deband8_any.S
+libavfilter/ouro/x86/ouro_deband8_avx2.S
 libavfilter/ouro/x86/ouro_deflate_any.S
 libavfilter/ouro/x86/ouro_deflate_avx2.S
 libavfilter/ouro/x86/ouro_dilation_any.S
@@ -144,6 +152,10 @@ libavfilter/ouro/x86/ouro_non_maximum_any.S
 libavfilter/ouro/x86/ouro_non_maximum_avx2.S
 libavfilter/ouro/x86/ouro_normalize_any.S
 libavfilter/ouro/x86/ouro_normalize_avx2.S
+libavfilter/ouro/x86/ouro_perspective_any.S
+libavfilter/ouro/x86/ouro_perspective_avx2.S
+libavfilter/ouro/x86/ouro_rotate1_any.S
+libavfilter/ouro/x86/ouro_rotate1_avx2.S
 libavfilter/ouro/x86/ouro_unsharp_any.S
 libavfilter/ouro/x86/ouro_unsharp_avx2.S
 libavfilter/ouro/x86/ouro_vmaf_along_any.S

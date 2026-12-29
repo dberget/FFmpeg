@@ -12,6 +12,7 @@
 | vmafmotion | 1686 ms | 226 ms | 7.5 |
 | tmedian | 797 ms | 129 ms | 6.2 |
 | amplify | 727 ms | 130 ms | 5.6 |
+| drawgrid=w=40:h=40 | 841 ms | 158 ms | 5.3 |
 | bitplanenoise | 628 ms | 121 ms | 5.2 |
 | dilation | 682 ms | 133 ms | 5.1 |
 | erosion | 701 ms | 138 ms | 5.1 |
@@ -34,6 +35,7 @@
 | inflate | 283 ms | 129 ms | 2.2 |
 | entropy | 655 ms | 306 ms | 2.1 |
 | estdif | 8022 ms | 4039 ms | 2.0 |
+| rotate=.3 | 770 ms | 390 ms | 2.0 |
 | chromakey | 1573 ms | 842 ms | 1.9 |
 | photosensitivity | 529 ms | 279 ms | 1.9 |
 | kirsch | 291 ms | 160 ms | 1.8 |
@@ -49,11 +51,13 @@
 | tlut2 | 167 ms | 117 ms | 1.4 |
 | rgbashift | 205 ms | 146 ms | 1.4 |
 | lutrgb | 183 ms | 130 ms | 1.4 |
+| deband | 792 ms | 563 ms | 1.4 |
 | curves | 217 ms | 163 ms | 1.3 |
 | prewitt | 170 ms | 135 ms | 1.3 |
 | sobel | 198 ms | 157 ms | 1.3 |
 | pullup | 188 ms | 150 ms | 1.3 |
 | colormatrix | 166 ms | 128 ms | 1.3 |
+| drawbox=20:20:600:400:red@.5 | 173 ms | 131 ms | 1.3 |
 | convolution | 175 ms | 142 ms | 1.2 |
 | chromahold | 146 ms | 118 ms | 1.2 |
 | scharr | 177 ms | 144 ms | 1.2 |
@@ -62,6 +66,7 @@
 | oscilloscope | 142 ms | 121 ms | 1.2 |
 | limiter | 144 ms | 123 ms | 1.2 |
 | transpose | 162 ms | 138 ms | 1.2 |
+| perspective | 495 ms | 415 ms | 1.2 |
 | lutyuv | 140 ms | 123 ms | 1.1 |
 | pixelize | 154 ms | 136 ms | 1.1 |
 | epx | 476 ms | 419 ms | 1.1 |
@@ -85,20 +90,25 @@ Whole runs on ten seconds of 1080i, Apple M3 Pro, on a computer that did other w
 |---|---:|---:|---:|
 | tmedian=radius=3 | 717 ms | 32 ms | 22.3 |
 | tmedian=radius=2 | 391 ms | 29 ms | 13.6 |
+| drawgrid=w=40:h=40 | 189 ms | 25 ms | 7.6 |
 | tmedian | 194 ms | 26 ms | 7.4 |
 | vmafmotion | 317 ms | 47 ms | 6.7 |
 | huesaturation=20:.3 | 203 ms | 50 ms | 4.1 |
 | dilation | 107 ms | 27 ms | 4.0 |
 | erosion | 107 ms | 27 ms | 4.0 |
 | unsharp=5:5:1:5:5:1 | 139 ms | 37 ms | 3.8 |
+| rotate=.3 | 220 ms | 76 ms | 2.9 |
 | unsharp | 101 ms | 36 ms | 2.8 |
+| drawbox=20:20:600:400:red@.5 | 48 ms | 18 ms | 2.7 |
 | inflate | 67 ms | 26 ms | 2.6 |
 | deflate | 68 ms | 27 ms | 2.5 |
 | unsharp=3:3:1 | 80 ms | 33 ms | 2.4 |
 | normalize | 300 ms | 134 ms | 2.3 |
 | bitplanenoise | 76 ms | 35 ms | 2.2 |
 | rgbashift=rh=5:gv=-3 | 57 ms | 31 ms | 1.8 |
+| deband | 128 ms | 77 ms | 1.7 |
 | colormatrix=bt601:bt709 | 39 ms | 24 ms | 1.6 |
+| perspective | 137 ms | 89 ms | 1.5 |
 | chromashift=cbh=5:crv=-3 | 27 ms | 21 ms | 1.3 |
 | edgedetect | 940 ms | 750 ms | 1.3 |
 | blurdetect | 1123 ms | 943 ms | 1.2 |
