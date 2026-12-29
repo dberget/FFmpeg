@@ -4,6 +4,17 @@
 > [libavfilter/ouro](libavfilter/ouro/README.md) for what was changed, checked and measured.
 > It is not made or supported by the FFmpeg project.
 
+| filter | FFmpeg 9.0.2 | this fork | times as fast |
+|---|---:|---:|---:|
+| chromanr | 4968 ms | 661 ms | 7.5 |
+| tmedian | 797 ms | 129 ms | 6.2 |
+| amplify | 727 ms | 130 ms | 5.6 |
+| edgedetect | 4952 ms | 1244 ms | 4.0 |
+| yadif | 682 ms | 205 ms | 3.3 |
+
+Whole runs on ten seconds of 1080i, Apple M3 Pro. Of 62 filters timed, 23 are at least twice as fast, 31 gain
+1.1 to 2 times, and 8 show no real gain: [all of them](libavfilter/ouro/README.md#times).
+
 FFmpeg is a collection of libraries and tools to process multimedia content
 such as audio, video, subtitles and related metadata.
 
