@@ -25,6 +25,8 @@
  * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
+#include "libavfilter/ouro/ouro.h"
+
 #include <float.h>
 
 #include "libavutil/imgutils.h"
@@ -136,6 +138,104 @@ static void gaussianiir2d(AVFilterContext *ctx, int plane)
     ff_filter_execute(ctx, filter_postscale, &td,
                       NULL, FFMIN(width * height, nb_threads));
 }
+
+#ifdef OURO_LOOPS
+#include "ouro/ouro_gblur.h"
+#include "ouro/ouro_gblurin.h"
+#include "ouro/ouro_gblurout.h"
+#include "ouro/ouro_gblurturn.h"
+
+/* In a row each pixel waits for the one before, so 64 rows go side by side. The buffer holds strips of 64 columns, each from the top to the bottom:
+ * so the columns go side by side in the same way, and all of a strip lies together. */
+#define OURO_SIDE 64
+
+typedef struct OuroPlane {
+    const uint8_t *src;
+    uint8_t *dst;
+    ptrdiff_t src_linesize, dst_linesize;
+    int w, h;
+} OuroPlane;
+
+static int gblur_rows_ouro(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
+{
+    GBlurContext *s = ctx->priv;
+    const OuroPlane *t = arg;
+    const int blocks = (t->h + OURO_SIDE - 1) / OURO_SIDE, strips = (t->w + OURO_SIDE - 1) / OURO_SIDE;
+    const int start = ff_slice_pos(blocks, jobnr, nb_jobs), end = ff_slice_pos(blocks, jobnr + 1, nb_jobs);
+    const size_t line = strips * OURO_SIDE, high = blocks * OURO_SIDE, size = line * OURO_SIDE; /* floats of a strip and of 64 rows */
+    const float set[2] = { s->nu, s->boundaryscale };
+    const int32_t many[2] = { s->steps, t->w };
+    uint8_t *rows, room[1024];
+    float *turned;
+
+    if (start >= end)
+        return 0;
+    rows   = av_mallocz(size);
+    turned = av_malloc_array(size, sizeof(*turned));
+    if (!rows || !turned) {
+        av_free(rows);
+        av_free(turned);
+        return AVERROR(ENOMEM);
+    }
+    for (int b = start; b < end; b++) {
+        const int n = FFMIN(OURO_SIDE, t->h - b * OURO_SIDE);
+        for (int y = 0; y < n; y++)
+            memcpy(rows + y * line, t->src + (b * OURO_SIDE + y) * t->src_linesize, t->w);
+        ouro_gblurin(rows, size, (uint32_t *)turned, size, room, sizeof(room));
+        ouro_gblur((uint32_t *)turned, size, (const uint32_t *)set, 2, many, 2);
+        for (int x = 0; x < strips; x++)
+            ouro_gblurturn((const uint32_t *)turned + x * OURO_SIDE * OURO_SIDE, OURO_SIDE * OURO_SIDE,
+                           (uint32_t *)s->buffer + x * high * OURO_SIDE + b * OURO_SIDE * OURO_SIDE, OURO_SIDE * OURO_SIDE);
+    }
+    av_free(rows);
+    av_free(turned);
+    return 0;
+}
+
+static int gblur_columns_ouro(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
+{
+    GBlurContext *s = ctx->priv;
+    const OuroPlane *t = arg;
+    const int strips = (t->w + OURO_SIDE - 1) / OURO_SIDE;
+    const int start = ff_slice_pos(strips, jobnr, nb_jobs), end = ff_slice_pos(strips, jobnr + 1, nb_jobs);
+    const size_t high = (t->h + OURO_SIDE - 1) / OURO_SIDE * OURO_SIDE;
+    const float set[2] = { s->nuV, s->boundaryscaleV }, scale = s->postscale * s->postscaleV;
+    const int32_t many[2] = { s->steps, t->h };
+
+    for (int x = start; x < end; x++) {
+        float *p = s->buffer + x * high * OURO_SIDE;
+        const int n = FFMIN(OURO_SIDE, t->w - x * OURO_SIDE);
+        uint8_t to[OURO_SIDE * 16];
+        ouro_gblur((uint32_t *)p, t->h * OURO_SIDE, (const uint32_t *)set, 2, many, 2);
+        for (int y = 0; y < t->h; y += 16) {
+            const int m = FFMIN(16, t->h - y);
+            ouro_gblurout((const uint32_t *)p + y * OURO_SIDE, m * OURO_SIDE, (const uint32_t *)&scale, 1, to, m * OURO_SIDE);
+            for (int k = 0; k < m; k++)
+                memcpy(t->dst + (y + k) * t->dst_linesize + x * OURO_SIDE, to + k * OURO_SIDE, n);
+        }
+    }
+    return 0;
+}
+
+static int gblur_plane_ouro(AVFilterContext *ctx, int plane, const AVFrame *in, AVFrame *out)
+{
+    GBlurContext *s = ctx->priv;
+    OuroPlane t = { in->data[plane], out->data[plane], in->linesize[plane], out->linesize[plane], s->planewidth[plane], s->planeheight[plane] };
+    const int threads = ff_filter_get_nb_threads(ctx), blocks = (t.h + OURO_SIDE - 1) / OURO_SIDE, strips = (t.w + OURO_SIDE - 1) / OURO_SIDE, jobs = FFMIN(blocks, threads);
+    int *ret = av_calloc(jobs, sizeof(*ret)), bad = 0;
+
+    if (!ret)
+        return AVERROR(ENOMEM);
+    ff_filter_execute(ctx, gblur_rows_ouro, &t, ret, jobs);
+    for (int i = 0; i < jobs; i++)
+        bad = FFMIN(bad, ret[i]);
+    av_free(ret);
+    if (bad < 0)
+        return bad;
+    ff_filter_execute(ctx, gblur_columns_ouro, &t, NULL, FFMIN(strips, threads));
+    return 0;
+}
+#endif
 
 static const enum AVPixelFormat pix_fmts[] = {
     AV_PIX_FMT_YUVA444P, AV_PIX_FMT_YUV444P, AV_PIX_FMT_YUV440P,
@@ -253,6 +353,19 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
                                     width * ((s->depth + 7) / 8), height);
             continue;
         }
+
+#ifdef OURO_LOOPS
+        if (s->depth == 8 && s->sigma >= 0 && s->steps >= 0) {
+            const int ret = gblur_plane_ouro(ctx, plane, in, out);
+            if (ret < 0) {
+                if (out != in)
+                    av_frame_free(&out);
+                av_frame_free(&in);
+                return ret;
+            }
+            continue;
+        }
+#endif
 
         if (s->flt) {
             av_image_copy_plane((uint8_t *)bptr, width * sizeof(float),

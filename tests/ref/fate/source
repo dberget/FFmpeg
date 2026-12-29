@@ -20,6 +20,10 @@ libavfilter/ouro/ouro_atadenoise.S
 libavfilter/ouro/ouro_atadenoise.h
 libavfilter/ouro/ouro_blend10.S
 libavfilter/ouro/ouro_blend10.h
+libavfilter/ouro/ouro_cas.S
+libavfilter/ouro/ouro_cas.h
+libavfilter/ouro/ouro_cas16.S
+libavfilter/ouro/ouro_cas16.h
 libavfilter/ouro/ouro_colorbalance.S
 libavfilter/ouro/ouro_colorbalance.h
 libavfilter/ouro/ouro_colormatrix420.S
@@ -38,6 +42,14 @@ libavfilter/ouro/ouro_double_threshold.S
 libavfilter/ouro/ouro_double_threshold.h
 libavfilter/ouro/ouro_erosion.S
 libavfilter/ouro/ouro_erosion.h
+libavfilter/ouro/ouro_gblur.S
+libavfilter/ouro/ouro_gblur.h
+libavfilter/ouro/ouro_gblurin.S
+libavfilter/ouro/ouro_gblurin.h
+libavfilter/ouro/ouro_gblurout.S
+libavfilter/ouro/ouro_gblurout.h
+libavfilter/ouro/ouro_gblurturn.S
+libavfilter/ouro/ouro_gblurturn.h
 libavfilter/ouro/ouro_gradfun.S
 libavfilter/ouro/ouro_gradfun.h
 libavfilter/ouro/ouro_grain1.S
@@ -143,6 +155,8 @@ libavfilter/ouro/ouro_threshold_diff.S
 libavfilter/ouro/ouro_threshold_diff.h
 libavfilter/ouro/ouro_unsharp.S
 libavfilter/ouro/ouro_unsharp.h
+libavfilter/ouro/ouro_vibrance.S
+libavfilter/ouro/ouro_vibrance.h
 libavfilter/ouro/ouro_vmaf_along.S
 libavfilter/ouro/ouro_vmaf_along.h
 libavfilter/ouro/ouro_vmaf_down.S
@@ -203,6 +217,10 @@ libavfilter/ouro/x86/ourank7_any.S
 libavfilter/ouro/x86/ourank7_avx2.S
 libavfilter/ouro/x86/ouro_blend10_any.S
 libavfilter/ouro/x86/ouro_blend10_avx2.S
+libavfilter/ouro/x86/ouro_cas16_any.S
+libavfilter/ouro/x86/ouro_cas16_avx2.S
+libavfilter/ouro/x86/ouro_cas_any.S
+libavfilter/ouro/x86/ouro_cas_avx2.S
 libavfilter/ouro/x86/ouro_colorbalance_any.S
 libavfilter/ouro/x86/ouro_colorbalance_avx2.S
 libavfilter/ouro/x86/ouro_colormatrix420_any.S
@@ -255,6 +273,8 @@ libavfilter/ouro/x86/ouro_split4_any.S
 libavfilter/ouro/x86/ouro_split4_avx2.S
 libavfilter/ouro/x86/ouro_unsharp_any.S
 libavfilter/ouro/x86/ouro_unsharp_avx2.S
+libavfilter/ouro/x86/ouro_vibrance_any.S
+libavfilter/ouro/x86/ouro_vibrance_avx2.S
 libavfilter/ouro/x86/ouro_vmaf_along_any.S
 libavfilter/ouro/x86/ouro_vmaf_along_avx2.S
 libavfilter/ouro/x86/ouro_vmaf_down_any.S

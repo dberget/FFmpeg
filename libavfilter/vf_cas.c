@@ -16,6 +16,9 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#define OURO_X86 1 /* its loops are there for x86-64, too */
+#include "libavfilter/ouro/ouro.h"
+
 #include "libavutil/opt.h"
 #include "libavutil/imgutils.h"
 #include "avfilter.h"
@@ -43,6 +46,30 @@ static inline float lerpf(float v0, float v1, float f)
 {
     return v0 + (v1 - v0) * f;
 }
+
+#ifdef OURO_LOOPS
+#include "ouro/ouro_cas.h"
+#include "ouro/ouro_cas16.h"
+
+/* All pixels of a row but the first and the last one. The last sixteen are done once more by themselves, over some of those before, so that none is left to go alone. */
+static void cas_row_ouro(uint8_t *dst, const uint8_t *a, const uint8_t *d, const uint8_t *g, int w, const float *strength)
+{
+    const int n = w - 2, many = n < 16 ? n : n & ~15;
+
+    ouro_cas(a, many + 2, d, many + 2, g, many + 2, (const uint32_t *)strength, 1, dst + 1, many);
+    if (many < n)
+        ouro_cas(a + n - 16, 18, d + n - 16, 18, g + n - 16, 18, (const uint32_t *)strength, 1, dst + 1 + n - 16, 16);
+}
+
+static void cas_row16_ouro(uint16_t *dst, const uint16_t *a, const uint16_t *d, const uint16_t *g, int w, const float *strength, const int32_t limits[2])
+{
+    const int n = w - 2, many = n < 16 ? n : n & ~15;
+
+    ouro_cas16(a, many + 2, d, many + 2, g, many + 2, (const uint32_t *)strength, 1, limits, 2, dst + 1, many);
+    if (many < n)
+        ouro_cas16(a + n - 16, 18, d + n - 16, 18, g + n - 16, 18, (const uint32_t *)strength, 1, limits, 2, dst + 1 + n - 16, 16);
+}
+#endif
 
 static int cas_slice8(AVFilterContext *avctx, void *arg, int jobnr, int nb_jobs)
 {
@@ -72,7 +99,14 @@ static int cas_slice8(AVFilterContext *avctx, void *arg, int jobnr, int nb_jobs)
         for (int y = slice_start; y < slice_end; y++) {
             const int y0 = FFMAX(y - 1, 0);
             const int y1 = FFMIN(y + 1, h1);
+#ifdef OURO_LOOPS
+            if (w > 2)
+                cas_row_ouro(dst, src + y0 * in_linesize, src + y * in_linesize, src + y1 * in_linesize, w, &strength);
+            /* and then only the first and the last pixel */
+            for (int x = 0; x < w; x += w > 2 ? w - 1 : 1) {
+#else
             for (int x = 0; x < w; x++) {
+#endif
                 const int x0 = FFMAX(x - 1, 0);
                 const int x1 = FFMIN(x + 1, w1);
                 int a = src[y0 * in_linesize + x0];
@@ -139,7 +173,14 @@ static int cas_slice16(AVFilterContext *avctx, void *arg, int jobnr, int nb_jobs
         for (int y = slice_start; y < slice_end; y++) {
             const int y0 = FFMAX(y - 1, 0);
             const int y1 = FFMIN(y + 1, h1);
+#ifdef OURO_LOOPS
+            const int32_t limits[2] = { max, (1 << s->depth) - 1 };
+            if (w > 2)
+                cas_row16_ouro(dst, src + y0 * in_linesize, src + y * in_linesize, src + y1 * in_linesize, w, &strength, limits);
+            for (int x = 0; x < w; x += w > 2 ? w - 1 : 1) {
+#else
             for (int x = 0; x < w; x++) {
+#endif
                 const int x0 = FFMAX(x - 1, 0);
                 const int x1 = FFMIN(x + 1, w1);
                 int a = src[y0 * in_linesize + x0];

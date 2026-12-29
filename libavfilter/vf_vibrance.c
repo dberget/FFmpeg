@@ -18,6 +18,9 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#define OURO_X86 1 /* its loops are there for x86-64, too */
+#include "libavfilter/ouro/ouro.h"
+
 #include "libavutil/opt.h"
 #include "libavutil/pixdesc.h"
 #include "avfilter.h"
@@ -271,6 +274,55 @@ static int vibrance_slice8p(AVFilterContext *avctx, void *arg, int jobnr, int nb
     return 0;
 }
 
+#ifdef OURO_LOOPS
+#include "libavutil/cpu.h"
+#include "ouro/ouro_pixels.h"
+#include "ouro/ouro_vibrance.h"
+
+static int vibrance_slice8_ouro(AVFilterContext *avctx, void *arg, int jobnr, int nb_jobs)
+{
+    VibranceContext *s = avctx->priv;
+    ThreadData *td = arg;
+    AVFrame *out = td->out, *in = td->in;
+    const int start = ff_slice_pos(out->height, jobnr, nb_jobs), end = ff_slice_pos(out->height, jobnr + 1, nb_jobs), w = out->width;
+    const int planar = av_pix_fmt_desc_get(out->format)->flags & AV_PIX_FMT_FLAG_PLANAR, step = s->step;
+    const int r = s->rgba_map[R], g = s->rgba_map[G], b = s->rgba_map[B];
+    const float alternate = s->alternate ? 1.f : -1.f;
+    float set[9] = { s->lcoeffs[0], s->lcoeffs[1], s->lcoeffs[2] }; /* green, blue, red, as everywhere here */
+    uint32_t bits[9];
+    OuroRows from, to;
+
+    if (!planar && step != 3 && step != 4)
+        return vibrance_slice8p(avctx, arg, jobnr, nb_jobs);
+    for (int c = 0; c < 3; c++) {
+        const float intensity = s->intensity * s->balance[c];
+        set[3 + c] = intensity;
+        set[6 + c] = -(alternate * FFSIGN(intensity));
+    }
+    memcpy(bits, set, sizeof(bits));
+
+    for (int y = start; y < end; y++)
+        for (int x = 0; x < w; x += OURO_PIXELS) {
+            const int n = FFMIN(OURO_PIXELS, w - x);
+            if (planar) {
+                ouro_vibrance(in->data[0] + y * (ptrdiff_t)in->linesize[0] + x, n, in->data[1] + y * (ptrdiff_t)in->linesize[1] + x, n,
+                              in->data[2] + y * (ptrdiff_t)in->linesize[2] + x, n, bits, 9, to.row[0], n, to.row[1], n, to.row[2], n);
+                for (int p = 0; p < 3; p++)
+                    memcpy(out->data[p] + y * (ptrdiff_t)out->linesize[p] + x, to.row[p], n);
+                if (in != out && out->linesize[3])
+                    memcpy(out->data[3] + y * (ptrdiff_t)out->linesize[3] + x, in->data[3] + y * (ptrdiff_t)in->linesize[3] + x, n);
+            } else {
+                ouro_split(&from, in->data[0] + y * (ptrdiff_t)in->linesize[0] + x * step, step, n);
+                ouro_vibrance(from.row[g], n, from.row[b], n, from.row[r], n, bits, 9, to.row[g], n, to.row[b], n, to.row[r], n);
+                if (step == 4)
+                    memcpy(to.row[6 - r - g - b], from.row[6 - r - g - b], n);
+                ouro_join(out->data[0] + y * (ptrdiff_t)out->linesize[0] + x * step, &to, step, n);
+            }
+        }
+    return 0;
+}
+#endif
+
 static int vibrance_slice16p(AVFilterContext *avctx, void *arg, int jobnr, int nb_jobs)
 {
     VibranceContext *s = avctx->priv;
@@ -400,6 +452,14 @@ static av_cold int config_input(AVFilterLink *inlink)
     s->do_slice = s->depth <= 8 ? vibrance_slice8 : vibrance_slice16;
     if (!planar)
         s->do_slice = s->depth <= 8 ? vibrance_slice8p : vibrance_slice16p;
+#ifdef OURO_LOOPS
+#if ARCH_X86_64 /* the C is quicker for planes, and with sixteen bytes at a time */
+    if (s->depth == 8 && !planar && av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+#else
+    if (s->depth == 8)
+#endif
+        s->do_slice = vibrance_slice8_ouro;
+#endif
 
     ff_fill_rgba_map(s->rgba_map, inlink->format);
 

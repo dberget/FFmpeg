@@ -1,8 +1,8 @@
 # Faster loops for the video filters
 
-FFmpeg 9.0.2 with the hot loops of about 68 source files of video filters written again: 90 loops in Ouro, a small language for finding fast programs, the others in C with NEON. Same pictures, less time.
+FFmpeg 9.0.2 with the hot loops of about 71 source files of video filters written again: 97 loops in Ouro, a small language for finding fast programs, the others in C with NEON. Same pictures, less time.
 
-**On arm64 Macs, and 36 of the loops on x86-64 Linux.** Everywhere else, and with `--extra-cflags=-DNO_OURO_LOOPS`, FFmpeg's own lines are compiled as they were. No line of FFmpeg was taken out: every change stands between `#ifdef OURO_LOOPS`, which [ouro.h](ouro.h) sets.
+**On arm64 Macs, and 39 of the loops on x86-64 Linux.** Everywhere else, and with `--extra-cflags=-DNO_OURO_LOOPS`, FFmpeg's own lines are compiled as they were. No line of FFmpeg was taken out: every change stands between `#ifdef OURO_LOOPS`, which [ouro.h](ouro.h) sets.
 
 - `NAME.S` is the machine code for arm64 that Ouro made of a loop, `NAME.h` how it is called and what it counts on.
 - `x86/` has each loop twice, made by clang out of what Ouro wrote: for AVX2 and for any x86-64. [x86/pick.c](x86/pick.c) asks which the chip can run.
@@ -14,8 +14,8 @@ As ever: `./configure && make`. Nothing else is needed, the machine code lies he
 
 ## Checked
 
-- 226 settings of the filters on 7 kinds of input, against FFmpeg 9.0.2: the same pictures and messages in all 1,559 cases that FFmpeg accepts; the other 23 it refuses itself.
-- FFmpeg's own tests, those that need no samples and five for yadif: 2,860 on an arm64 Mac, none failed, with the loops and with `NO_OURO_LOOPS`. On x86-64 Linux with gcc: 2,854, none failed, with AVX2 and with `CPUFLAGS=0`, which takes the code for any chip. The 1,559 comparisons were made there both ways, too.
+- 239 settings of the filters on 7 kinds of input, against FFmpeg 9.0.2: the same pictures and messages in all 1,650 cases that FFmpeg accepts; the other 23 it refuses itself.
+- FFmpeg's own tests, those that need no samples and five for yadif: 2,860 on an arm64 Mac, none failed, with the loops and with `NO_OURO_LOOPS`. On x86-64 Linux with gcc: 2,854, none failed, with AVX2 and with `CPUFLAGS=0`, which takes the code for any chip. The 1,650 comparisons were made there both ways, too.
 - One of these tests, `fate-source`, lists the source files without FFmpeg's text at their top. The files of this folder are on its list now (`tests/ref/fate/source`).
 - The loops in Ouro ran on rows that end right before a closed page, for every length up to 1200: none touches anything outside of what its caller hands it.
 - Not checked: long runs, other Macs than an M3 Pro, other x86-64 chips than an AMD Ryzen 7 5700X.
@@ -45,14 +45,18 @@ Whole runs of `ffmpeg -i clip.mpg -vf FILTER -f null -` on ten seconds of 1080i,
 | shear | 546 ms | 119 ms | 4.6 |
 | atadenoise | 777 ms | 185 ms | 4.2 |
 | edgedetect | 4952 ms | 1244 ms | 4.0 |
+| gblur=10:steps=3 | 1489 ms | 373 ms | 4.0 |
+| cas=.5 | 731 ms | 186 ms | 3.9 |
 | w3fdif | 982 ms | 258 ms | 3.8 |
 | avgblur | 517 ms | 152 ms | 3.4 |
 | yadif | 682 ms | 205 ms | 3.3 |
+| cas=.5, yuv420p10 | 798 ms | 243 ms | 3.3 |
 | gradfun | 1162 ms | 360 ms | 3.2 |
 | kerndeint | 576 ms | 184 ms | 3.1 |
 | colortemperature=5000, rgb24 | 440 ms | 143 ms | 3.1 |
 | blurdetect | 4608 ms | 1580 ms | 2.9 |
 | huesaturation | 736 ms | 262 ms | 2.8 |
+| gblur | 737 ms | 268 ms | 2.8 |
 | colorchannelmixer | 342 ms | 134 ms | 2.6 |
 | tmidequalizer | 1332 ms | 533 ms | 2.5 |
 | unsharp | 393 ms | 158 ms | 2.5 |
@@ -75,6 +79,7 @@ Whole runs of `ffmpeg -i clip.mpg -vf FILTER -f null -` on ten seconds of 1080i,
 | lenscorrection | 202 ms | 121 ms | 1.7 |
 | histogram | 930 ms | 580 ms | 1.6 |
 | signalstats | 801 ms | 492 ms | 1.6 |
+| vibrance=.3, rgb24 | 372 ms | 235 ms | 1.6 |
 | backgroundkey | 200 ms | 131 ms | 1.5 |
 | tmix | 211 ms | 138 ms | 1.5 |
 | siti | 4481 ms | 3022 ms | 1.5 |
@@ -127,11 +132,13 @@ Under 1.1, so no gain worth the name on this clip: chromashift, hue, freezedetec
 | erosion | 107 ms | 27 ms | 4.0 |
 | colorbalance=.3, rgb24 | 369 ms | 93 ms | 4.0 |
 | unsharp=5:5:1:5:5:1 | 139 ms | 37 ms | 3.8 |
+| cas=.5 | 232 ms | 67 ms | 3.5 |
 | rotate=.3 | 220 ms | 76 ms | 2.9 |
 | signalstats | 195 ms | 67 ms | 2.9 |
 | unsharp | 101 ms | 36 ms | 2.8 |
 | drawbox=20:20:600:400:red@.5 | 48 ms | 18 ms | 2.7 |
 | colortemperature=5000, rgb24 | 119 ms | 44 ms | 2.7 |
+| cas=.5, yuv420p10 | 231 ms | 86 ms | 2.7 |
 | inflate | 67 ms | 26 ms | 2.6 |
 | deflate | 68 ms | 27 ms | 2.5 |
 | histeq, rgb24 | 605 ms | 245 ms | 2.5 |
@@ -145,6 +152,7 @@ Under 1.1, so no gain worth the name on this clip: chromashift, hue, freezedetec
 | colorlevels=rimin=.1, rgb24 | 64 ms | 44 ms | 1.5 |
 | chromashift=cbh=5:crv=-3 | 27 ms | 21 ms | 1.3 |
 | edgedetect | 940 ms | 750 ms | 1.3 |
+| vibrance=.3, rgb24 | 100 ms | 76 ms | 1.3 |
 | blurdetect | 1123 ms | 943 ms | 1.2 |
 | lumakey | 37 ms | 34 ms | 1.1 |
 | hqdn3d | 186 ms | 164 ms | 1.1 |
@@ -152,7 +160,9 @@ Under 1.1, so no gain worth the name on this clip: chromashift, hue, freezedetec
 
 The code for any chip gains as much for tmedian, erosion, dilation, inflate, deflate and bitplanenoise, 1.6 for normalize, 1.4 for rgbashift, 2.7 for unsharp=5:5:1:5:5:1, 3.6 for vmafmotion, 2.1 for huesaturation, 1.5 for colormatrix, and nothing for edgedetect and blurdetect.
 
-Tried there and left out, for it brought nothing or was slower: photosensitivity and dedot. unsharp, vmafmotion, colormatrix, huesaturation and photosensitivity take the loops for 8 bits only, and: unsharp with a matrix of 3x3 or 5x5, colormatrix with yuv420p, huesaturation with all colours, strength 1 and the colours first in a pixel, photosensitivity with skip=1, rotate with 1 byte a pixel, perspective with linear interpolation, deband with blur and without coupling, median with a square window of 3, 5 or 7 and percentile .5, colorbalance without preserving lightness, colorlevels without preserving colour, colortemperature with pl=0, histeq without antibanding, signalstats with 8 bits. removegrain is for Macs only: x86-64 has FFmpeg's own assembler for it.
+Tried there and left out, for it brought nothing or was slower: photosensitivity and dedot. unsharp, vmafmotion, colormatrix, huesaturation and photosensitivity take the loops for 8 bits only, and: unsharp with a matrix of 3x3 or 5x5, colormatrix with yuv420p, huesaturation with all colours, strength 1 and the colours first in a pixel, photosensitivity with skip=1, rotate with 1 byte a pixel, perspective with linear interpolation, deband with blur and without coupling, median with a square window of 3, 5 or 7 and percentile .5, colorbalance without preserving lightness, colorlevels without preserving colour, colortemperature with pl=0, histeq without antibanding, signalstats with 8 bits, vibrance with 8 bits, colours together in a pixel and AVX2. removegrain and gblur are for Macs only: x86-64 has FFmpeg's own assembler for them.
+
+Where clang joins a product and a sum into one step that rounds once, as it does by itself on arm64, the loops for Macs do so in the same places; gcc on x86-64 does not, and neither do the loops there. So each gives what FFmpeg built on that computer gives (cas, gblur).
 
 The medians are networks of least and largest. Each was asked with every case of 0 and 1 that sorted columns allow (2,097,152 for 7x7), which by the 0-1 principle is a proof for all numbers.
 

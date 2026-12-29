@@ -25,14 +25,18 @@
 | shear | 546 ms | 119 ms | 4.6 |
 | atadenoise | 777 ms | 185 ms | 4.2 |
 | edgedetect | 4952 ms | 1244 ms | 4.0 |
+| gblur=10:steps=3 | 1489 ms | 373 ms | 4.0 |
+| cas=.5 | 731 ms | 186 ms | 3.9 |
 | w3fdif | 982 ms | 258 ms | 3.8 |
 | avgblur | 517 ms | 152 ms | 3.4 |
 | yadif | 682 ms | 205 ms | 3.3 |
+| cas=.5, yuv420p10 | 798 ms | 243 ms | 3.3 |
 | gradfun | 1162 ms | 360 ms | 3.2 |
 | kerndeint | 576 ms | 184 ms | 3.1 |
 | colortemperature=5000, rgb24 | 440 ms | 143 ms | 3.1 |
 | blurdetect | 4608 ms | 1580 ms | 2.9 |
 | huesaturation | 736 ms | 262 ms | 2.8 |
+| gblur | 737 ms | 268 ms | 2.8 |
 | colorchannelmixer | 342 ms | 134 ms | 2.6 |
 | tmidequalizer | 1332 ms | 533 ms | 2.5 |
 | unsharp | 393 ms | 158 ms | 2.5 |
@@ -55,6 +59,7 @@
 | lenscorrection | 202 ms | 121 ms | 1.7 |
 | histogram | 930 ms | 580 ms | 1.6 |
 | signalstats | 801 ms | 492 ms | 1.6 |
+| vibrance=.3, rgb24 | 372 ms | 235 ms | 1.6 |
 | backgroundkey | 200 ms | 131 ms | 1.5 |
 | tmix | 211 ms | 138 ms | 1.5 |
 | siti | 4481 ms | 3022 ms | 1.5 |
@@ -114,11 +119,13 @@ Whole runs on ten seconds of 1080i, Apple M3 Pro, on a computer that did other w
 | erosion | 107 ms | 27 ms | 4.0 |
 | colorbalance=.3, rgb24 | 369 ms | 93 ms | 4.0 |
 | unsharp=5:5:1:5:5:1 | 139 ms | 37 ms | 3.8 |
+| cas=.5 | 232 ms | 67 ms | 3.5 |
 | rotate=.3 | 220 ms | 76 ms | 2.9 |
 | signalstats | 195 ms | 67 ms | 2.9 |
 | unsharp | 101 ms | 36 ms | 2.8 |
 | drawbox=20:20:600:400:red@.5 | 48 ms | 18 ms | 2.7 |
 | colortemperature=5000, rgb24 | 119 ms | 44 ms | 2.7 |
+| cas=.5, yuv420p10 | 231 ms | 86 ms | 2.7 |
 | inflate | 67 ms | 26 ms | 2.6 |
 | deflate | 68 ms | 27 ms | 2.5 |
 | histeq, rgb24 | 605 ms | 245 ms | 2.5 |
@@ -132,6 +139,7 @@ Whole runs on ten seconds of 1080i, Apple M3 Pro, on a computer that did other w
 | colorlevels=rimin=.1, rgb24 | 64 ms | 44 ms | 1.5 |
 | chromashift=cbh=5:crv=-3 | 27 ms | 21 ms | 1.3 |
 | edgedetect | 940 ms | 750 ms | 1.3 |
+| vibrance=.3, rgb24 | 100 ms | 76 ms | 1.3 |
 | blurdetect | 1123 ms | 943 ms | 1.2 |
 | lumakey | 37 ms | 34 ms | 1.1 |
 | hqdn3d | 186 ms | 164 ms | 1.1 |
