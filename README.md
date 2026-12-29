@@ -46,6 +46,7 @@
 | deflate | 257 ms | 113 ms | 2.3 |
 | inflate | 283 ms | 129 ms | 2.2 |
 | entropy | 655 ms | 306 ms | 2.1 |
+| lut3d (17x17x17), rgb24 | 1133 ms | 529 ms | 2.1 |
 | estdif | 8022 ms | 4039 ms | 2.0 |
 | rotate=.3 | 770 ms | 390 ms | 2.0 |
 | chromakey | 1573 ms | 842 ms | 1.9 |
@@ -60,6 +61,7 @@
 | histogram | 930 ms | 580 ms | 1.6 |
 | signalstats | 801 ms | 492 ms | 1.6 |
 | vibrance=.3, rgb24 | 372 ms | 235 ms | 1.6 |
+| lut3d, gbrp10 | 1650 ms | 1033 ms | 1.6 |
 | backgroundkey | 200 ms | 131 ms | 1.5 |
 | tmix | 211 ms | 138 ms | 1.5 |
 | siti | 4481 ms | 3022 ms | 1.5 |
@@ -129,6 +131,8 @@ Whole runs on ten seconds of 1080i, Apple M3 Pro, on a computer that did other w
 | inflate | 67 ms | 26 ms | 2.6 |
 | deflate | 68 ms | 27 ms | 2.5 |
 | histeq, rgb24 | 605 ms | 245 ms | 2.5 |
+| lut3d (17x17x17), rgb24 | 330 ms | 134 ms | 2.5 |
+| lut3d, gbrp | 315 ms | 126 ms | 2.5 |
 | unsharp=3:3:1 | 80 ms | 33 ms | 2.4 |
 | normalize | 300 ms | 134 ms | 2.3 |
 | bitplanenoise | 76 ms | 35 ms | 2.2 |

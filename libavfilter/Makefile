@@ -31,7 +31,9 @@ OBJS-$(HAVE_LIBC_MSVCRT)                     += file_open.o
 OBJS-$(HAVE_THREADS)                         += pthread.o
 
 # loops in Ouro, see ouro/README.md
-OBJS-$(ARCH_AARCH64) += ouro/ouro_gblurout.o \
+OBJS-$(ARCH_AARCH64) += ouro/ouro_lutcube16.o \
+    ouro/ouro_lutcube.o \
+    ouro/ouro_gblurout.o \
     ouro/ouro_gblurturn.o \
     ouro/ouro_gblurin.o \
     ouro/ouro_gblur.o \
@@ -131,6 +133,7 @@ OBJS-$(ARCH_AARCH64) += ouro/ouro_gblurout.o \
     ouro/ouros_lut_planar_8bits.o \
     ouro/ouros_negate8.o
 OBJS-$(ARCH_X86_64) += ouro/x86/pick.o \
+    ouro/x86/ouro_lutcube_avx2.o ouro/x86/ouro_lutcube_any.o \
     ouro/x86/ouro_vibrance_avx2.o ouro/x86/ouro_vibrance_any.o \
     ouro/x86/ouro_cas16_avx2.o ouro/x86/ouro_cas16_any.o \
     ouro/x86/ouro_cas_avx2.o ouro/x86/ouro_cas_any.o \

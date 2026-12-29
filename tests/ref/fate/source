@@ -116,6 +116,10 @@ libavfilter/ouro/ouro_luma.S
 libavfilter/ouro/ouro_luma.h
 libavfilter/ouro/ouro_lut256.S
 libavfilter/ouro/ouro_lut256.h
+libavfilter/ouro/ouro_lutcube.S
+libavfilter/ouro/ouro_lutcube.h
+libavfilter/ouro/ouro_lutcube16.S
+libavfilter/ouro/ouro_lutcube16.h
 libavfilter/ouro/ouro_maskedclamp.S
 libavfilter/ouro/ouro_maskedclamp.h
 libavfilter/ouro/ouro_maskedmax.S
@@ -253,6 +257,8 @@ libavfilter/ouro/x86/ouro_join4_any.S
 libavfilter/ouro/x86/ouro_join4_avx2.S
 libavfilter/ouro/x86/ouro_luma_any.S
 libavfilter/ouro/x86/ouro_luma_avx2.S
+libavfilter/ouro/x86/ouro_lutcube_any.S
+libavfilter/ouro/x86/ouro_lutcube_avx2.S
 libavfilter/ouro/x86/ouro_median3_any.S
 libavfilter/ouro/x86/ouro_median3_avx2.S
 libavfilter/ouro/x86/ouro_median5_any.S

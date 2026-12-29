@@ -43,6 +43,7 @@
 #include "libavfilter/ouro/ouro_cas.h"
 #include "libavfilter/ouro/ouro_cas16.h"
 #include "libavfilter/ouro/ouro_vibrance.h"
+#include "libavfilter/ouro/ouro_lutcube.h"
 
 void ourank3_avx2(const uint8_t *r0, int64_t r0_len, const uint8_t *r1, int64_t r1_len, const uint8_t *r2, int64_t r2_len, uint8_t *dst, int64_t dst_len);
 void ourank3_any(const uint8_t *r0, int64_t r0_len, const uint8_t *r1, int64_t r1_len, const uint8_t *r2, int64_t r2_len, uint8_t *dst, int64_t dst_len);
@@ -432,5 +433,15 @@ void ouro_vibrance(const uint8_t *p, int64_t p_len, const uint8_t *q, int64_t q_
         ouro_vibrance_avx2(p, p_len, q, q_len, r, r_len, set, set_len, x, x_len, y, y_len, z, z_len);
     else
         ouro_vibrance_any(p, p_len, q, q_len, r, r_len, set, set_len, x, x_len, y, y_len, z, z_len);
+}
+
+void ouro_lutcube_avx2(const uint8_t *r, int64_t r_len, const uint8_t *g, int64_t g_len, const uint8_t *b, int64_t b_len, const int64_t *key, int64_t key_len, const uint32_t *base, int64_t base_len, const uint32_t *lut, int64_t lut_len, uint32_t *f, int64_t f_len, uint8_t *o, int64_t o_len);
+void ouro_lutcube_any(const uint8_t *r, int64_t r_len, const uint8_t *g, int64_t g_len, const uint8_t *b, int64_t b_len, const int64_t *key, int64_t key_len, const uint32_t *base, int64_t base_len, const uint32_t *lut, int64_t lut_len, uint32_t *f, int64_t f_len, uint8_t *o, int64_t o_len);
+void ouro_lutcube(const uint8_t *r, int64_t r_len, const uint8_t *g, int64_t g_len, const uint8_t *b, int64_t b_len, const int64_t *key, int64_t key_len, const uint32_t *base, int64_t base_len, const uint32_t *lut, int64_t lut_len, uint32_t *f, int64_t f_len, uint8_t *o, int64_t o_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_lutcube_avx2(r, r_len, g, g_len, b, b_len, key, key_len, base, base_len, lut, lut_len, f, f_len, o, o_len);
+    else
+        ouro_lutcube_any(r, r_len, g, g_len, b, b_len, key, key_len, base, base_len, lut, lut_len, f, f_len, o, o_len);
 }
 #endif

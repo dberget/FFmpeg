@@ -24,6 +24,9 @@
  * 3D Lookup table filter
  */
 
+#define OURO_X86 1
+#include "libavfilter/ouro/ouro.h"
+
 #include <float.h>
 
 #include "config_components.h"
@@ -532,6 +535,141 @@ static int interp_##nbits##_##name(AVFilterContext *ctx, void *arg, int jobnr, i
     return 0;                                                                                       \
 }
 
+#ifdef OURO_LOOPS
+#include "libavutil/cpu.h"
+#include "ouro/ouro_lutcube.h"
+#include "ouro/ouro_pixels.h"
+#if ARCH_AARCH64
+#include "ouro/ouro_lutcube16.h"
+#endif
+
+/* For each number that a channel can have: where its cell of the cube begins, how many floats the next one is away, and above 32 bits of that
+ * how far the number is into the cell. */
+static void lutcube_tables_ouro(const LUT3DContext *lut3d, int many, int64_t *key, uint32_t *base)
+{
+    const float lut_max = lut3d->lutsize - 1, scale_f = 1.0f / (many - 1);
+    const float scale[3] = { lut3d->scale.r * lut_max, lut3d->scale.g * lut_max, lut3d->scale.b * lut_max };
+    const int step[3] = { lut3d->lutsize2 * 3, lut3d->lutsize * 3, 3 };
+
+    for (int v = 0; v < many; v++) {
+        const struct rgbvec rgb = { v * scale_f, v * scale_f, v * scale_f }, in = apply_prelut(&lut3d->prelut, &rgb);
+        const float all[3] = { in.r, in.g, in.b };
+        for (int c = 0; c < 3; c++) {
+            const float x = av_clipf(all[c] * scale[c], 0, lut_max);
+            const int prev = PREV(x);
+            base[c * many + v] = prev * step[c];
+            key[c * many + v]  = (int64_t)av_float2int(x - prev) << 32 | (NEXT(x) - prev) * step[c];
+        }
+    }
+}
+
+static int interp_8_tetrahedral_ouro(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
+{
+    const LUT3DContext *lut3d = ctx->priv;
+    const ThreadData *td = arg;
+    const AVFrame *in = td->in, *out = td->out;
+    const int planar = av_pix_fmt_desc_get(in->format)->flags & AV_PIX_FMT_FLAG_PLANAR, step = lut3d->step, w = in->width;
+    const int r = lut3d->rgba_map[R], g = lut3d->rgba_map[G], b = lut3d->rgba_map[B];
+    const int start = ff_slice_pos(in->height, jobnr, nb_jobs), end = ff_slice_pos(in->height, jobnr + 1, nb_jobs);
+    const int64_t corners = (int64_t)lut3d->lutsize2 * lut3d->lutsize * 3 + 1;
+    int64_t key[3 * 256];
+    uint32_t base[3 * 256], f[4 * OURO_PIXELS];
+    uint8_t o[4 * OURO_PIXELS];
+    OuroRows from, to;
+
+    lutcube_tables_ouro(lut3d, 256, key, base);
+    for (int y = start; y < end; y++)
+        for (int x = 0; x < w; x += OURO_PIXELS) {
+            const int n = FFMIN(OURO_PIXELS, w - x);
+            const uint8_t *row[3];
+            if (planar) { /* green, blue, red */
+                for (int c = 0; c < 3; c++)
+                    row[c] = in->data[(c + 2) % 3] + y * (ptrdiff_t)in->linesize[(c + 2) % 3] + x;
+            } else {
+                ouro_split(&from, in->data[0] + y * (ptrdiff_t)in->linesize[0] + x * step, step, n);
+                row[0] = from.row[r];
+                row[1] = from.row[g];
+                row[2] = from.row[b];
+            }
+            ouro_lutcube(row[0], n, row[1], n, row[2], n, key, 3 * 256, base, 3 * 256, (const uint32_t *)lut3d->lut, corners, f, 4 * n, o, 4 * n);
+            ouro_split(&to, o, 4, n);
+            if (planar) {
+                for (int c = 0; c < 3; c++)
+                    memcpy(out->data[(c + 2) % 3] + y * (ptrdiff_t)out->linesize[(c + 2) % 3] + x, to.row[c], n);
+                if (in != out && in->linesize[3])
+                    memcpy(out->data[3] + y * (ptrdiff_t)out->linesize[3] + x, in->data[3] + y * (ptrdiff_t)in->linesize[3] + x, n);
+            } else {
+                memcpy(from.row[r], to.row[0], n); /* the fourth channel stays */
+                memcpy(from.row[g], to.row[1], n);
+                memcpy(from.row[b], to.row[2], n);
+                ouro_join(out->data[0] + y * (ptrdiff_t)out->linesize[0] + x * step, &from, step, n);
+            }
+        }
+    return 0;
+}
+
+#if ARCH_AARCH64
+static int interp_16_tetrahedral_ouro(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
+{
+    const LUT3DContext *lut3d = ctx->priv;
+    const ThreadData *td = arg;
+    const AVFrame *in = td->in, *out = td->out;
+    const int depth = av_pix_fmt_desc_get(in->format)->comp[0].depth, w = in->width;
+    const int start = ff_slice_pos(in->height, jobnr, nb_jobs), end = ff_slice_pos(in->height, jobnr + 1, nb_jobs);
+    const int64_t corners = (int64_t)lut3d->lutsize2 * lut3d->lutsize * 3 + 1;
+    const uint32_t many = 1 << depth;
+    const float most = many - 1;
+    int64_t *key = av_malloc_array(3 * many, sizeof(*key));
+    uint32_t *base = av_malloc_array(3 * many, sizeof(*base)), f[4 * OURO_PIXELS];
+    uint16_t o[4 * OURO_PIXELS];
+
+    if (key && base)
+        lutcube_tables_ouro(lut3d, many, key, base);
+    for (int y = start; y < end; y++)
+        for (int x = 0; x < w; x += OURO_PIXELS) {
+            const int n = FFMIN(OURO_PIXELS, w - x);
+            const uint16_t *row[4];
+            uint16_t *to[4];
+            unsigned large = key && base ? 0 : many;
+            for (int c = 0; c < 4; c++) {
+                const int p = c < 3 ? (c + 2) % 3 : 3; /* green, blue, red */
+                row[c] = (const uint16_t *)(in->data[p] + y * (ptrdiff_t)in->linesize[p]) + x;
+                to[c] = (uint16_t *)(out->data[p] + y * (ptrdiff_t)out->linesize[p]) + x;
+            }
+            for (int i = 0; i < n; i++)
+                large |= row[0][i] | row[1][i] | row[2][i];
+            if (large < many) {
+                ouro_lutcube16(row[0], n, row[1], n, row[2], n, key, 3 * many, base, 3 * many, (const uint32_t *)lut3d->lut, corners,
+                               &many, 1, (const uint32_t *)&most, 1, f, 4 * n, o, 4 * n);
+                for (int i = 0; i < n; i++) {
+                    to[0][i] = o[4 * i];
+                    to[1][i] = o[4 * i + 1];
+                    to[2][i] = o[4 * i + 2];
+                }
+            } else {
+                /* numbers that this depth does not have, or no room for the tables */
+                const float lut_max = lut3d->lutsize - 1, scale_f = 1.0f / most;
+                const float scale_r = lut3d->scale.r * lut_max, scale_g = lut3d->scale.g * lut_max, scale_b = lut3d->scale.b * lut_max;
+                for (int i = 0; i < n; i++) {
+                    const struct rgbvec rgb = { row[0][i] * scale_f, row[1][i] * scale_f, row[2][i] * scale_f };
+                    const struct rgbvec pre = apply_prelut(&lut3d->prelut, &rgb);
+                    const struct rgbvec at = { av_clipf(pre.r * scale_r, 0, lut_max), av_clipf(pre.g * scale_g, 0, lut_max), av_clipf(pre.b * scale_b, 0, lut_max) };
+                    const struct rgbvec vec = interp_tetrahedral(lut3d, &at);
+                    to[0][i] = av_clip_uintp2(vec.r * most, depth);
+                    to[1][i] = av_clip_uintp2(vec.g * most, depth);
+                    to[2][i] = av_clip_uintp2(vec.b * most, depth);
+                }
+            }
+            if (in != out && in->linesize[3])
+                memcpy(to[3], row[3], 2 * n);
+        }
+    av_free(key);
+    av_free(base);
+    return 0;
+}
+#endif
+#endif
+
 DEFINE_INTERP_FUNC(nearest,     8)
 DEFINE_INTERP_FUNC(trilinear,   8)
 DEFINE_INTERP_FUNC(tetrahedral, 8)
@@ -612,7 +750,13 @@ static int allocate_3dlut(AVFilterContext *ctx, int lutsize, int prelut)
     }
 
     av_freep(&lut3d->lut);
+#ifdef OURO_LOOPS /* one more: the loops read four floats of a corner that has three */
+    lut3d->lut = av_malloc_array(lutsize * lutsize * lutsize + 1, sizeof(*lut3d->lut));
+    if (lut3d->lut)
+        memset(lut3d->lut + lutsize * lutsize * lutsize, 0, sizeof(*lut3d->lut));
+#else
     lut3d->lut = av_malloc_array(lutsize * lutsize * lutsize, sizeof(*lut3d->lut));
+#endif
     if (!lut3d->lut)
         return AVERROR(ENOMEM);
 
@@ -1151,6 +1295,15 @@ static int config_input(AVFilterLink *inlink)
     default:
         av_assert0(0);
     }
+
+#ifdef OURO_LOOPS
+    if (lut3d->interpolation == INTERPOLATE_TETRAHEDRAL && depth == 8 && (planar || lut3d->step == 3 || lut3d->step == 4))
+        lut3d->interp = interp_8_tetrahedral_ouro;
+#if ARCH_AARCH64
+    if (lut3d->interpolation == INTERPOLATE_TETRAHEDRAL && planar && !isfloat && depth > 8 && depth <= 12)
+        lut3d->interp = interp_16_tetrahedral_ouro;
+#endif
+#endif
 
 #if ARCH_X86 && HAVE_X86ASM
     ff_lut3d_init_x86(lut3d, desc);
