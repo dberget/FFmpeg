@@ -18,6 +18,9 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#define OURO_X86 1
+#include "libavfilter/ouro/ouro.h"
+
 #include "libavutil/imgutils.h"
 #include "libavutil/mem.h"
 #include "libavutil/opt.h"
@@ -73,6 +76,10 @@ typedef struct GuidedContext {
     float *meanB;
 
     int (*box_slice)(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs);
+#ifdef OURO_LOOPS
+    float *ouro;
+    unsigned ouro_size;
+#endif
 } GuidedContext;
 
 #define OFFSET(x) offsetof(GuidedContext, x)
@@ -281,6 +288,178 @@ static int guided_##name(AVFilterContext *ctx, GuidedContext *s,                
 GUIDED(uint8_t, byte)
 GUIDED(uint16_t, word)
 
+#ifdef OURO_LOOPS
+#include "ouro/ouro_gfab.h"
+#include "ouro/ouro_gfbox.h"
+#include "ouro/ouro_gfin8.h"
+#include "ouro/ouro_gfin16.h"
+#include "ouro/ouro_gfmul.h"
+#include "ouro/ouro_gfout8.h"
+#include "ouro/ouro_gfout16.h"
+
+#define OURO_RADIUS 20
+
+/* Each picture goes on `radius` places at both ends of a row. Without a picture for guidance P is I, and so are its means. */
+typedef struct OuroGuided {
+    const uint8_t *src, *ref;
+    uint8_t *dst;
+    ptrdiff_t src_linesize, ref_linesize, dst_linesize; /* bytes */
+    float *I, *II, *P, *IP, *A, *B;
+    int radius, width, height, w, h, sub, line, wide;
+    float eps, maxval;
+} OuroGuided;
+
+static void guided_ends_ouro(const OuroGuided *t, float *row)
+{
+    for (int x = 1; x <= t->radius; x++) {
+        row[-x] = row[0];
+        row[t->w - 1 + x] = row[t->w - 1];
+    }
+}
+
+static void guided_box_ouro(const OuroGuided *t, const float *from, int y, float *to)
+{
+    const int r = t->radius;
+    const int32_t m[2] = { t->w, r };
+    int32_t rows[2 * OURO_RADIUS + 1];
+    for (int i = -r; i <= r; i++)
+        rows[i + r] = av_clip(y + i, 0, t->h - 1) * t->line;
+    ouro_gfbox((const uint32_t *)(from - r), t->line * (int64_t)t->h, rows, 2 * r + 1, m, 2, (uint32_t *)to, t->w);
+}
+
+static int guided_in_ouro(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
+{
+    const OuroGuided *t = arg;
+    const int w = t->w;
+
+    for (int y = ff_slice_pos(t->h, jobnr, nb_jobs); y < ff_slice_pos(t->h, jobnr + 1, nb_jobs); y++) {
+        const ptrdiff_t at = y * (ptrdiff_t)t->line;
+        for (int k = 0; k < 1 + !!t->P; k++) {
+            const uint8_t *from = k ? t->ref + y * t->sub * t->ref_linesize : t->src + y * t->sub * t->src_linesize;
+            float *to = (k ? t->P : t->I) + at, *square = (k ? t->IP : t->II) + at;
+            if (t->sub > 1) {
+                for (int x = 0; x < w; x++) {
+                    to[x] = (t->wide ? ((const uint16_t *)from)[x * t->sub] : from[x * t->sub]) / t->maxval;
+                    square[x] = to[x] * to[x];
+                }
+            } else if (t->wide) {
+                ouro_gfin16((const uint16_t *)from, w, (const uint32_t *)&t->maxval, 1, (uint32_t *)to, w, (uint32_t *)square, w);
+            } else {
+                ouro_gfin8(from, w, (const uint32_t *)&t->maxval, 1, (uint32_t *)to, w, (uint32_t *)square, w);
+            }
+        }
+        if (t->P) {
+            ouro_gfmul((const uint32_t *)(t->I + at), w, (const uint32_t *)(t->P + at), w, (uint32_t *)(t->IP + at), w);
+            guided_ends_ouro(t, t->P + at);
+            guided_ends_ouro(t, t->IP + at);
+        }
+        guided_ends_ouro(t, t->I + at);
+        guided_ends_ouro(t, t->II + at);
+    }
+    return 0;
+}
+
+static int guided_ab_ouro(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
+{
+    OuroGuided *t = arg;
+    const int w = t->w;
+    float *mean = av_malloc_array(w, 4 * sizeof(*mean)), *I = mean, *II = mean + w, *P = t->P ? mean + 2 * w : I, *IP = t->P ? mean + 3 * w : II;
+
+    if (!mean)
+        return AVERROR(ENOMEM);
+    for (int y = ff_slice_pos(t->h, jobnr, nb_jobs); y < ff_slice_pos(t->h, jobnr + 1, nb_jobs); y++) {
+        float *A = t->A + y * (ptrdiff_t)t->line, *B = t->B + y * (ptrdiff_t)t->line;
+        guided_box_ouro(t, t->I, y, I);
+        guided_box_ouro(t, t->II, y, II);
+        if (t->P) {
+            guided_box_ouro(t, t->P, y, P);
+            guided_box_ouro(t, t->IP, y, IP);
+        }
+        ouro_gfab((const uint32_t *)I, w, (const uint32_t *)II, w, (const uint32_t *)P, w, (const uint32_t *)IP, w,
+                  (const uint32_t *)&t->eps, 1, (uint32_t *)A, w, (uint32_t *)B, w);
+        guided_ends_ouro(t, A);
+        guided_ends_ouro(t, B);
+    }
+    av_free(mean);
+    return 0;
+}
+
+static int guided_out_ouro(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
+{
+    OuroGuided *t = arg;
+    const int w = t->w, width = t->width;
+    float *mean = av_malloc_array(2 * w + 2 * width, sizeof(*mean)), *A = mean, *B = mean + w;
+
+    if (!mean)
+        return AVERROR(ENOMEM);
+    for (int y = ff_slice_pos(t->h, jobnr, nb_jobs); y < ff_slice_pos(t->h, jobnr + 1, nb_jobs); y++) {
+        const float *a = A, *b = B;
+        guided_box_ouro(t, t->A, y, A);
+        guided_box_ouro(t, t->B, y, B);
+        if (t->sub > 1) {
+            float *a2 = mean + 2 * w, *b2 = a2 + width;
+            for (int x = 0; x < width; x++) {
+                a2[x] = A[x / t->sub];
+                b2[x] = B[x / t->sub];
+            }
+            a = a2;
+            b = b2;
+        }
+        for (int i = y * t->sub; i < FFMIN((y + 1) * t->sub, t->height); i++) {
+            const uint8_t *src = t->src + i * t->src_linesize;
+            uint8_t *dst = t->dst + i * t->dst_linesize;
+            if (t->wide)
+                ouro_gfout16((const uint32_t *)a, width, (const uint32_t *)b, width, (const uint16_t *)src, width,
+                             (const uint32_t *)&t->maxval, 1, (uint16_t *)dst, width);
+            else
+                ouro_gfout8((const uint32_t *)a, width, (const uint32_t *)b, width, src, width, (const uint32_t *)&t->maxval, 1, dst, width);
+        }
+    }
+    av_free(mean);
+    return 0;
+}
+
+/* 1 if there is no room for it, or eps so small that numbers may come out that no whole number holds */
+static int guided_ouro(AVFilterContext *ctx, GuidedContext *s, const AVFrame *in, const AVFrame *ref, AVFrame *out, int plane, float maxval)
+{
+    const int width = s->planewidth[plane], height = s->planeheight[plane];
+    const int w = (width + s->sub - 1) / s->sub, h = (height + s->sub - 1) / s->sub;
+    const int line = w + 2 * s->radius, two = in != ref, jobs = FFMIN(h, ff_filter_get_nb_threads(ctx));
+    const size_t size = line * (size_t)h;
+    OuroGuided t = {
+        .src = in->data[plane], .ref = ref->data[plane], .dst = out->data[plane],
+        .src_linesize = in->linesize[plane], .ref_linesize = ref->linesize[plane], .dst_linesize = out->linesize[plane],
+        .radius = s->radius, .width = width, .height = height, .w = w, .h = h, .sub = s->sub, .line = line, .wide = s->depth > 8,
+        .eps = s->eps, .maxval = maxval,
+    };
+    int ret[3][256] = { 0 };
+
+    if (s->eps < 1e-6f || s->radius > OURO_RADIUS || jobs > 256 || size > (1 << 27))
+        return 1;
+    av_fast_malloc(&s->ouro, &s->ouro_size, size * (two ? 6 : 4) * sizeof(*s->ouro));
+    if (!s->ouro)
+        return 1;
+    t.I  = s->ouro + s->radius;
+    t.II = t.I + size;
+    t.A  = t.II + size;
+    t.B  = t.A + size;
+    if (two) {
+        t.P  = t.B + size;
+        t.IP = t.P + size;
+    }
+    ff_filter_execute(ctx, guided_in_ouro, &t, ret[0], jobs);
+    ff_filter_execute(ctx, guided_ab_ouro, &t, ret[1], jobs);
+    for (int i = 0; i < jobs; i++)
+        if (ret[1][i] < 0)
+            return 1;
+    ff_filter_execute(ctx, guided_out_ouro, &t, ret[2], jobs);
+    for (int i = 0; i < jobs; i++)
+        if (ret[2][i] < 0)
+            return 1;
+    return 0;
+}
+#endif
+
 static int filter_frame(AVFilterContext *ctx, AVFrame **out, AVFrame *in, AVFrame *ref)
 {
     GuidedContext *s = ctx->priv;
@@ -297,6 +476,10 @@ static int filter_frame(AVFilterContext *ctx, AVFrame **out, AVFrame *in, AVFram
                                 s->planewidth[plane] * ((s->depth + 7) / 8), s->planeheight[plane]);
             continue;
         }
+#ifdef OURO_LOOPS
+        if (!guided_ouro(ctx, s, in, ref, *out, plane, (1 << s->depth) - 1.f))
+            continue;
+#endif
         if (s->depth <= 8)
             guided_byte(ctx, s, in->data[plane], ref->data[plane], (*out)->data[plane], s->radius, s->eps,
                         s->planewidth[plane], s->planeheight[plane],
@@ -474,6 +657,9 @@ static av_cold void uninit(AVFilterContext *ctx)
     av_freep(&s->B);
     av_freep(&s->meanA);
     av_freep(&s->meanB);
+#ifdef OURO_LOOPS
+    av_freep(&s->ouro);
+#endif
 
     return;
 }

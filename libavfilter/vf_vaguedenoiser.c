@@ -18,6 +18,9 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
+#define OURO_X86 1
+#include "libavfilter/ouro/ouro.h"
+
 #include <float.h>
 
 #include "libavutil/imgutils.h"
@@ -52,6 +55,10 @@ typedef struct VagueDenoiserContext {
     float *in;
     float *out;
     float *tmp;
+#ifdef OURO_LOOPS
+    float *ouro;   /* a second block, and then a few rows for each job */
+    size_t ouro_row;
+#endif
 
     int hlowsize[4][32];
     int hhighsize[4][32];
@@ -152,6 +159,12 @@ static int config_input(AVFilterLink *inlink)
 
     if (!s->block || !s->in || !s->out || !s->tmp)
         return AVERROR(ENOMEM);
+
+#ifdef OURO_LOOPS
+    s->ouro_row = inlink->w + 64;
+    av_freep(&s->ouro);
+    s->ouro = av_malloc_array(inlink->w * (size_t)inlink->h + 6 * s->ouro_row * ff_filter_get_nb_threads(inlink->dst), sizeof(*s->ouro));
+#endif
 
     s->threshold *= 1 << (s->depth - 8);
     s->peak = (1 << s->depth) - 1;
@@ -327,11 +340,206 @@ static void invert_step(const float *input, float *output, float *temp, const in
     }
 }
 
+#ifdef OURO_LOOPS
+#include "ouro/ouro_vghard.h"
+#include "ouro/ouro_vgin8.h"
+#include "ouro/ouro_vgin16.h"
+#include "ouro/ouro_vgout8.h"
+#include "ouro/ouro_vgout16.h"
+#include "ouro/ouro_vgqian.h"
+#include "ouro/ouro_vgsoft.h"
+#include "ouro/ouro_vgsplit.h"
+#include "ouro/ouro_vgsum7.h"
+#include "ouro/ouro_vgsum9.h"
+#include "ouro/ouro_vgzip.h"
+
+/* All steps are sums of 7 or 9 rows, each times a number: rows of the picture up and down, and along a row its own even and odd places,
+ * some places apart. So nothing goes column by column, and rows are shared among the threads. */
+typedef struct OuroVague {
+    float *from, *to;             /* blocks of `width` a row */
+    AVFrame *in, *out;
+    const float *index;           /* which row stands in a place of the extended column */
+    const float *index2;
+    ptrdiff_t width;
+    int plane, w, h;              /* the part of the block that this step is about */
+} OuroVague;
+
+static void sum_ouro(float *dst, int n, const float *src, int64_t len, const int32_t *rows, const float *coeff, int terms)
+{
+    if (terms == 7)
+        ouro_vgsum7((uint32_t *)dst, n, (const uint32_t *)src, len, rows, 7, (const uint32_t *)coeff, 7);
+    else
+        ouro_vgsum9((uint32_t *)dst, n, (const uint32_t *)src, len, rows, 9, (const uint32_t *)coeff, 9);
+}
+
+static const float ouro_low[9] = {
+    0.037828455506995f, -0.023849465019380f, -0.110624404418423f, 0.377402855612654f, 0.852698679009403f,
+    0.377402855612654f, -0.110624404418423f, -0.023849465019380f, 0.037828455506995f
+};
+static const float ouro_high[7] = {
+    -0.064538882628938f, 0.040689417609558f, 0.418092273222212f, -0.788485616405664f, 0.418092273222212f, 0.040689417609558f, -0.064538882628938f
+};
+/* what an even and an odd place get from the low half first, and then from the high one, as invert_step adds it */
+static const float ouro_even[7] = {
+    -0.040689417609558f, 0.788485616405664f, -0.040689417609558f,
+    -0.023849465019380f, 0.377402855612654f, 0.377402855612654f, -0.023849465019380f
+};
+static const float ouro_odd[9] = {
+    -0.064538882628938f, 0.418092273222212f, 0.418092273222212f, -0.064538882628938f,
+    -0.037828455506995f, 0.110624404418423f, -0.852698679009403f, 0.110624404418423f, -0.037828455506995f
+};
+
+static int vague_in_ouro(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
+{
+    const VagueDenoiserContext *s = ctx->priv;
+    const OuroVague *t = arg;
+    for (int y = ff_slice_pos(t->h, jobnr, nb_jobs); y < ff_slice_pos(t->h, jobnr + 1, nb_jobs); y++) {
+        const uint8_t *src = t->in->data[t->plane] + y * (ptrdiff_t)t->in->linesize[t->plane];
+        uint32_t *dst = (uint32_t *)(t->to + y * t->width);
+        if (s->depth <= 8)
+            ouro_vgin8(src, t->w, dst, t->w);
+        else
+            ouro_vgin16((const uint16_t *)src, t->w, dst, t->w);
+    }
+    return 0;
+}
+
+static int vague_out_ouro(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
+{
+    const VagueDenoiserContext *s = ctx->priv;
+    const OuroVague *t = arg;
+    const float peak = s->peak;
+    for (int y = ff_slice_pos(t->h, jobnr, nb_jobs); y < ff_slice_pos(t->h, jobnr + 1, nb_jobs); y++) {
+        uint8_t *dst = t->out->data[t->plane] + y * (ptrdiff_t)t->out->linesize[t->plane];
+        const uint32_t *src = (const uint32_t *)(t->from + y * t->width);
+        if (s->depth <= 8)
+            ouro_vgout8(src, t->w, dst, t->w);
+        else
+            ouro_vgout16(src, t->w, (const uint32_t *)&peak, 1, (uint16_t *)dst, t->w);
+    }
+    return 0;
+}
+
+/* transform_step along rows */
+static int vague_along_ouro(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
+{
+    const VagueDenoiserContext *s = ctx->priv;
+    const OuroVague *t = arg;
+    const int w = t->w, low = (w + 1) >> 1, half = (w + 2 * NPAD + 1) >> 1;
+    float *row = s->ouro + s->planewidth[0] * (size_t)s->planeheight[0] + 6 * s->ouro_row * jobnr, *two = row + 2 * s->ouro_row;
+    int32_t at[9];
+
+    row[w + 2 * NPAD] = 0.f;
+    for (int y = ff_slice_pos(t->h, jobnr, nb_jobs); y < ff_slice_pos(t->h, jobnr + 1, nb_jobs); y++) {
+        float *to = t->to + y * t->width;
+        copy(t->from + y * t->width, row + NPAD, w);
+        symmetric_extension(row, w, 1, 1);
+        ouro_vgsplit((uint32_t *)two, half, (uint32_t *)two + half, half, (const uint32_t *)row, 2 * half);
+        for (int k = 0; k < 9; k++)
+            at[k] = NPAD - 7 + (k >> 1) + (k & 1) * half;
+        sum_ouro(to, low, two, 2 * half, at, ouro_low, 9);
+        for (int k = 0; k < 7; k++)
+            at[k] = NPAD - 6 + (k >> 1) + (k & 1) * half;
+        sum_ouro(to + low, w - low, two, 2 * half, at, ouro_high, 7);
+    }
+    return 0;
+}
+
+/* transform_step along columns */
+static int vague_down_ouro(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
+{
+    const OuroVague *t = arg;
+    const int h = t->h, low = (h + 1) >> 1;
+    int32_t at[9];
+
+    for (int y = ff_slice_pos(h, jobnr, nb_jobs); y < ff_slice_pos(h, jobnr + 1, nb_jobs); y++) {
+        const int high = y >= low, first = high ? 2 * (y - low) + 2 * NPAD - 12 : 2 * y + 2 * NPAD - 14, terms = high ? 7 : 9;
+        for (int k = 0; k < terms; k++)
+            at[k] = (int)t->index[first + k] * (int)t->width;
+        sum_ouro(t->to + y * t->width, t->w, t->from, t->width * (h - 1) + t->w, at, high ? ouro_high : ouro_low, terms);
+    }
+    return 0;
+}
+
+/* where invert_step finds what place y is made of; low, high: where the two halves of the extended data begin, or which row stands there */
+static int vague_terms_ouro(int y, int *place)
+{
+    const int k = y >> 1, odd = y & 1, lows = 3 + odd, highs = 4 + odd;
+    for (int i = 0; i < lows; i++)
+        place[i] = k + 9 + i;
+    for (int i = 0; i < highs; i++)
+        place[lows + i] = k + 8 + i;
+    return lows;
+}
+
+/* invert_step along columns */
+static int vague_up_ouro(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
+{
+    const OuroVague *t = arg;
+    const int h = t->h, low = (h + 1) >> 1;
+    int32_t at[9], place[9];
+
+    for (int y = ff_slice_pos(h, jobnr, nb_jobs); y < ff_slice_pos(h, jobnr + 1, nb_jobs); y++) {
+        const int lows = vague_terms_ouro(y, place), terms = y & 1 ? 9 : 7;
+        for (int k = 0; k < terms; k++)
+            at[k] = (k < lows ? (int)t->index[place[k]] : low + (int)t->index2[place[k]]) * (int)t->width;
+        sum_ouro(t->to + y * t->width, t->w, t->from, t->width * (h - 1) + t->w, at, y & 1 ? ouro_odd : ouro_even, terms);
+    }
+    return 0;
+}
+
+/* invert_step along rows */
+static int vague_back_ouro(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
+{
+    const VagueDenoiserContext *s = ctx->priv;
+    const OuroVague *t = arg;
+    const int w = t->w, low = (w + 1) >> 1, high = w >> 1;
+    const int line = low + 2 * NPAD + 2;
+    float *two = s->ouro + s->planewidth[0] * (size_t)s->planeheight[0] + 6 * s->ouro_row * jobnr, *even = two + 2 * s->ouro_row, *odd = even + s->ouro_row;
+    int32_t at[2][9];
+
+    for (int o = 0; o < 2; o++) {
+        const int lows = vague_terms_ouro(o, at[o]);
+        for (int k = lows; k < 7 + 2 * o; k++)
+            at[o][k] += line;
+    }
+    for (int y = ff_slice_pos(t->h, jobnr, nb_jobs); y < ff_slice_pos(t->h, jobnr + 1, nb_jobs); y++) {
+        const float *from = t->from + y * t->width;
+        float *to = t->to + y * t->width;
+        copy(from, two + NPAD, low);
+        symmetric_extension(two, low, 1, w & 1 ? 1 : 2);
+        copy(from + low, two + line + NPAD, high);
+        symmetric_extension(two + line, high, 2, w & 1 ? 2 : 1);
+        sum_ouro(even, low, two, 2 * line, at[0], ouro_even, 7);
+        sum_ouro(odd, high, two, 2 * line, at[1], ouro_odd, 9);
+        ouro_vgzip((const uint32_t *)even, high, (const uint32_t *)odd, high, (uint32_t *)to, 2 * high);
+        if (w & 1)
+            to[w - 1] = even[low - 1];
+    }
+    return 0;
+}
+
+static void vague_index_ouro(float *index, int size, int left_ext, int right_ext)
+{
+    for (int i = 0; i < size; i++)
+        index[NPAD + i] = i;
+    symmetric_extension(index, size, left_ext, right_ext);
+}
+#endif
+
 static void hard_thresholding(float *block, const int width, const int height,
                               const int stride, const float threshold,
                               const float percent)
 {
     const float frac = 1.f - percent * 0.01f;
+#ifdef OURO_LOOPS
+    for (int row = 0; row < height && threshold >= 0.f; row++) {
+        const float set[2] = { threshold, frac };
+        ouro_vghard((uint32_t *)(block + row * (ptrdiff_t)stride), width, (const uint32_t *)set, 2);
+    }
+    if (threshold >= 0.f)
+        return;
+#endif
     int y, x;
 
     for (y = 0; y < height; y++) {
@@ -348,6 +556,14 @@ static void soft_thresholding(float *block, const int width, const int height, c
 {
     const float frac = 1.f - percent * 0.01f;
     const float shift = threshold * 0.01f * percent;
+#ifdef OURO_LOOPS
+    for (int row = 0; row < height && threshold >= 0.f; row++) {
+        const float set[3] = { threshold, frac, shift };
+        ouro_vgsoft((uint32_t *)(block + row * (ptrdiff_t)stride), width, (const uint32_t *)set, 3);
+    }
+    if (threshold >= 0.f)
+        return;
+#endif
     int y, x;
 
     for (y = 0; y < height; y++) {
@@ -369,6 +585,14 @@ static void qian_thresholding(float *block, const int width, const int height,
     const float percent01 = percent * 0.01f;
     const float tr2 = threshold * threshold * percent01;
     const float frac = 1.f - percent01;
+#ifdef OURO_LOOPS
+    for (int row = 0; row < height && threshold >= 0.f; row++) {
+        const float set[3] = { threshold, frac, tr2 };
+        ouro_vgqian((uint32_t *)(block + row * (ptrdiff_t)stride), width, (const uint32_t *)set, 3);
+    }
+    if (threshold >= 0.f)
+        return;
+#endif
     int y, x;
 
     for (y = 0; y < height; y++) {
@@ -402,7 +626,45 @@ static float bayes_threshold(float *block, const int width, const int height,
     return threshold * threshold / (FFMAX(sqrtf(mean - threshold), FLT_EPSILON));
 }
 
+#ifdef OURO_LOOPS
+static int vague_small_ouro(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
+{
+    const VagueDenoiserContext *s = ctx->priv;
+    const OuroVague *t = arg;
+    const int start = ff_slice_pos(t->h, jobnr, nb_jobs), end = ff_slice_pos(t->h, jobnr + 1, nb_jobs);
+    s->thresholding(t->to + start * t->width, t->w, end - start, t->width, s->threshold, s->percent);
+    return 0;
+}
+/* the thresholds of type 1 are sums over a whole part of the block, in one order */
+static void bayes_ouro(VagueDenoiserContext *s, int p, int width)
+{
+    for (int n = 0; n < s->nsteps; n++) {
+        float threshold;
+        float *block;
+
+        if (n == s->nsteps - 1) {
+            threshold = bayes_threshold(s->block, s->hlowsize[p][n], s->vlowsize[p][n], width, s->threshold);
+            s->thresholding(s->block, s->hlowsize[p][n], s->vlowsize[p][n], width, threshold, s->percent);
+        }
+        block = s->block + s->hlowsize[p][n];
+        threshold = bayes_threshold(block, s->hhighsize[p][n], s->vlowsize[p][n], width, s->threshold);
+        s->thresholding(block, s->hhighsize[p][n], s->vlowsize[p][n], width, threshold, s->percent);
+        block = s->block + s->vlowsize[p][n] * width;
+        threshold = bayes_threshold(block, s->hlowsize[p][n], s->vhighsize[p][n], width, s->threshold);
+        s->thresholding(block, s->hlowsize[p][n], s->vhighsize[p][n], width, threshold, s->percent);
+        block = s->block + s->hlowsize[p][n] + s->vlowsize[p][n] * width;
+        threshold = bayes_threshold(block, s->hhighsize[p][n], s->vhighsize[p][n], width, s->threshold);
+        s->thresholding(block, s->hhighsize[p][n], s->vhighsize[p][n], width, threshold, s->percent);
+    }
+}
+#define OURO_JOBS(name, height) ff_filter_execute(ctx, vague_ ## name ## _ouro, &t, NULL, FFMIN(height, ff_filter_get_nb_threads(ctx)))
+#endif
+
+#ifdef OURO_LOOPS
+static void filter(VagueDenoiserContext *s, AVFrame *in, AVFrame *out, AVFilterContext *ctx)
+#else
 static void filter(VagueDenoiserContext *s, AVFrame *in, AVFrame *out)
+#endif
 {
     int p, y, x, i, j;
 
@@ -425,6 +687,45 @@ static void filter(VagueDenoiserContext *s, AVFrame *in, AVFrame *out)
                                 s->planewidth[p] * s->bpc, s->planeheight[p]);
             continue;
         }
+
+#ifdef OURO_LOOPS
+        if (s->ouro && s->nsteps > 0 && width >= 16 && height >= 16) {
+            OuroVague t = { .in = in, .out = out, .index = s->in, .index2 = s->out, .width = width, .plane = p, .w = width, .h = height, .to = s->block };
+            OURO_JOBS(in, t.h);
+            for (i = 0; i < s->nsteps; i++) {
+                t.from = s->block;
+                t.to = s->ouro;
+                OURO_JOBS(along, t.h);
+                vague_index_ouro(s->in, t.h, 1, 1);
+                t.from = s->ouro;
+                t.to = s->block;
+                OURO_JOBS(down, t.h);
+                t.w = (t.w + 1) >> 1;
+                t.h = (t.h + 1) >> 1;
+            }
+            t.w = width;
+            t.h = height;
+            if (s->type == 0)
+                OURO_JOBS(small, t.h);
+            else
+                bayes_ouro(s, p, width);
+            for (i = s->nsteps - 1; i >= 0; i--) {
+                t.h = s->vlowsize[p][i] + s->vhighsize[p][i];
+                t.w = s->hlowsize[p][i] + s->hhighsize[p][i];
+                vague_index_ouro(s->in, (t.h + 1) >> 1, 1, t.h & 1 ? 1 : 2);
+                vague_index_ouro(s->out, t.h >> 1, 2, t.h & 1 ? 2 : 1);
+                t.from = s->block;
+                t.to = s->ouro;
+                OURO_JOBS(up, t.h);
+                t.from = s->ouro;
+                t.to = s->block;
+                OURO_JOBS(back, t.h);
+            }
+            t.from = s->block;
+            OURO_JOBS(out, t.h);
+            continue;
+        }
+#endif
 
         if (s->depth <= 8) {
             for (y = 0; y < height; y++) {
@@ -546,7 +847,11 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
         av_frame_copy_props(out, in);
     }
 
+#ifdef OURO_LOOPS
+    filter(s, in, out, ctx);
+#else
     filter(s, in, out);
+#endif
 
     if (!direct)
         av_frame_free(&in);
@@ -581,6 +886,9 @@ static av_cold void uninit(AVFilterContext *ctx)
     av_freep(&s->in);
     av_freep(&s->out);
     av_freep(&s->tmp);
+#ifdef OURO_LOOPS
+    av_freep(&s->ouro);
+#endif
 }
 
 static const AVFilterPad vaguedenoiser_inputs[] = {
@@ -597,7 +905,11 @@ const FFFilter ff_vf_vaguedenoiser = {
     .p.name        = "vaguedenoiser",
     .p.description = NULL_IF_CONFIG_SMALL("Apply a Wavelet based Denoiser."),
     .p.priv_class  = &vaguedenoiser_class,
+#ifdef OURO_LOOPS
+    .p.flags       = AVFILTER_FLAG_SUPPORT_TIMELINE_GENERIC | AVFILTER_FLAG_SLICE_THREADS,
+#else
     .p.flags       = AVFILTER_FLAG_SUPPORT_TIMELINE_GENERIC,
+#endif
     .priv_size     = sizeof(VagueDenoiserContext),
     .init          = init,
     .uninit        = uninit,

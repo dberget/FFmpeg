@@ -10,7 +10,11 @@
 |---|---:|---:|---:|
 | removegrain=2 | 3830 ms | 113 ms | 33.9 |
 | median (3x3) | 3196 ms | 118 ms | 27.1 |
+| guided | 14076 ms | 664 ms | 21.2 |
 | median=2 (5x5) | 3126 ms | 173 ms | 18.1 |
+| minterpolate, 40 frames | 4408 ms | 325 ms | 13.6 |
+| vaguedenoiser | 12696 ms | 1015 ms | 12.5 |
+| minterpolate=me_mode=bidir, 40 frames | 7598 ms | 616 ms | 12.3 |
 | minterpolate=mi_mode=blend | 1956 ms | 191 ms | 10.2 |
 | median=3 (7x7) | 3085 ms | 320 ms | 9.6 |
 | nlmeans, 40 frames | 23700 ms | 2942 ms | 8.1 |
@@ -29,6 +33,7 @@
 | edgedetect | 4952 ms | 1244 ms | 4.0 |
 | gblur=10:steps=3 | 1489 ms | 373 ms | 4.0 |
 | cas=.5 | 731 ms | 186 ms | 3.9 |
+| guided=mode=fast | 658 ms | 170 ms | 3.9 |
 | w3fdif | 982 ms | 258 ms | 3.8 |
 | avgblur | 517 ms | 152 ms | 3.4 |
 | yadif | 682 ms | 205 ms | 3.3 |
@@ -40,6 +45,7 @@
 | blurdetect | 4608 ms | 1580 ms | 2.9 |
 | huesaturation | 736 ms | 262 ms | 2.8 |
 | gblur | 737 ms | 268 ms | 2.8 |
+| monochrome | 495 ms | 177 ms | 2.8 |
 | colorchannelmixer | 342 ms | 134 ms | 2.6 |
 | tmidequalizer | 1332 ms | 533 ms | 2.5 |
 | unsharp | 393 ms | 158 ms | 2.5 |
@@ -56,6 +62,7 @@
 | photosensitivity | 529 ms | 279 ms | 1.9 |
 | hqdn3d | 1229 ms | 639 ms | 1.9 |
 | histeq, rgb24 | 1960 ms | 1048 ms | 1.9 |
+| mestimate, 40 frames | 6249 ms | 3329 ms | 1.9 |
 | kirsch | 291 ms | 160 ms | 1.8 |
 | tinterlace | 312 ms | 174 ms | 1.8 |
 | dedot | 382 ms | 221 ms | 1.7 |
@@ -113,6 +120,8 @@ Whole runs on ten seconds of 1080i, Apple M3 Pro, on a computer that did other w
 | median (3x3) | 672 ms | 26 ms | 25.8 |
 | median=2 (5x5) | 653 ms | 28 ms | 23.3 |
 | tmedian=radius=3 | 717 ms | 32 ms | 22.3 |
+| guided | 3123 ms | 177 ms | 17.6 |
+| minterpolate | 20944 ms | 1367 ms | 15.3 |
 | tmedian=radius=2 | 391 ms | 29 ms | 13.6 |
 | median=3 (7x7) | 648 ms | 62 ms | 10.5 |
 | minterpolate=mi_mode=blend | 361 ms | 39 ms | 9.3 |
@@ -127,9 +136,12 @@ Whole runs on ten seconds of 1080i, Apple M3 Pro, on a computer that did other w
 | unsharp=5:5:1:5:5:1 | 139 ms | 37 ms | 3.8 |
 | nlmeans=s=3 | 21172 ms | 5519 ms | 3.8 |
 | cas=.5 | 232 ms | 67 ms | 3.5 |
+| guided=mode=fast | 206 ms | 68 ms | 3.0 |
+| monochrome | 150 ms | 50 ms | 3.0 |
 | rotate=.3 | 220 ms | 76 ms | 2.9 |
 | signalstats | 195 ms | 67 ms | 2.9 |
 | unsharp | 101 ms | 36 ms | 2.8 |
+| vaguedenoiser | 1583 ms | 557 ms | 2.8 |
 | drawbox=20:20:600:400:red@.5 | 48 ms | 18 ms | 2.7 |
 | colortemperature=5000, rgb24 | 119 ms | 44 ms | 2.7 |
 | cas=.5, yuv420p10 | 231 ms | 86 ms | 2.7 |

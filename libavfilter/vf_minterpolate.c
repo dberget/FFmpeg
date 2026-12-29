@@ -33,6 +33,11 @@
 #include "video.h"
 #ifdef OURO_LOOPS
 #include "ouro/ouro_blend10.h"
+#include "ouro/ouro_mesad.h"
+#include "ouro/ouro_michroma.h"
+#include "ouro/ouro_miend.h"
+#include "ouro/ouro_miluma.h"
+#include "ouro/ouro_mipick.h"
 #endif
 #include "scene_sad.h"
 
@@ -253,6 +258,16 @@ static const enum AVPixelFormat pix_fmts[] = {
     AV_PIX_FMT_NONE
 };
 
+#ifdef OURO_LOOPS
+static uint64_t block_sad_ouro(const uint8_t *a, const uint8_t *b, int linesize, int size)
+{
+    const int32_t set[3] = { size, size, linesize };
+    int32_t sad[1] = { 0 };
+    ouro_mesad(a, (size - 1) * (int64_t)linesize + size, b, (size - 1) * (int64_t)linesize + size, set, 3, sad, 1);
+    return sad[0];
+}
+#endif
+
 static uint64_t get_sbad(AVMotionEstContext *me_ctx, int x, int y, int x_mv, int y_mv)
 {
     uint8_t *data_cur = me_ctx->data_cur;
@@ -271,6 +286,11 @@ static uint64_t get_sbad(AVMotionEstContext *me_ctx, int x, int y, int x_mv, int
     data_cur += (y + mv_y) * linesize;
     data_next += (y - mv_y) * linesize;
 
+#ifdef OURO_LOOPS
+    if (linesize > 0)
+        sbad = block_sad_ouro(data_cur + x + mv_x, data_next + x - mv_x, linesize, me_ctx->mb_size);
+    else
+#endif
     for (j = 0; j < me_ctx->mb_size; j++)
         for (i = 0; i < me_ctx->mb_size; i++)
             sbad += FFABS(data_cur[x + mv_x + i + j * linesize] - data_next[x - mv_x + i + j * linesize]);
@@ -297,6 +317,12 @@ static uint64_t get_sbad_ob(AVMotionEstContext *me_ctx, int x, int y, int x_mv, 
     mv_x = av_clip(x_mv - x, -FFMIN(x - x_min, x_max - x), FFMIN(x - x_min, x_max - x));
     mv_y = av_clip(y_mv - y, -FFMIN(y - y_min, y_max - y), FFMIN(y - y_min, y_max - y));
 
+#ifdef OURO_LOOPS
+    if (linesize > 0)
+        sbad = block_sad_ouro(data_cur + x + mv_x - me_ctx->mb_size / 2 + (y + mv_y - me_ctx->mb_size / 2) * linesize,
+                              data_next + x - mv_x - me_ctx->mb_size / 2 + (y - mv_y - me_ctx->mb_size / 2) * linesize, linesize, me_ctx->mb_size / 2 + me_ctx->mb_size * 3 / 2);
+    else
+#endif
     for (j = -me_ctx->mb_size / 2; j < me_ctx->mb_size * 3 / 2; j++)
         for (i = -me_ctx->mb_size / 2; i < me_ctx->mb_size * 3 / 2; i++)
             sbad += FFABS(data_cur[x + mv_x + i + (y + mv_y + j) * linesize] - data_next[x - mv_x + i + (y - mv_y + j) * linesize]);
@@ -323,6 +349,12 @@ static uint64_t get_sad_ob(AVMotionEstContext *me_ctx, int x, int y, int x_mv, i
     x_mv = av_clip(x_mv, x_min, x_max);
     y_mv = av_clip(y_mv, y_min, y_max);
 
+#ifdef OURO_LOOPS
+    if (linesize > 0)
+        sad = block_sad_ouro(data_ref + x_mv - me_ctx->mb_size / 2 + (y_mv - me_ctx->mb_size / 2) * linesize,
+                             data_cur + x - me_ctx->mb_size / 2 + (y - me_ctx->mb_size / 2) * linesize, linesize, me_ctx->mb_size / 2 + me_ctx->mb_size * 3 / 2);
+    else
+#endif
     for (j = -me_ctx->mb_size / 2; j < me_ctx->mb_size * 3 / 2; j++)
         for (i = -me_ctx->mb_size / 2; i < me_ctx->mb_size * 3 / 2; i++)
             sad += FFABS(data_ref[x_mv + i + (y_mv + j) * linesize] - data_cur[x + i + (y + j) * linesize]);
@@ -1075,6 +1107,231 @@ static void bilateral_obmc(MIContext *mi_ctx, Block *block, int mb_x, int mb_y, 
     }
 }
 
+#ifdef OURO_LOOPS
+/* What bidirectional_obmc and set_frame_data do together, without a list of vectors for each pixel: only sums come of that list, and sums of whole
+ * numbers may be made in any order. So a block adds its pixels to them at once. `count` keeps to the length of the list: a pixel takes 16 blocks at
+ * most, the first ones. A few rows at a time, which stay in the cache; each job has rows of its own. */
+#define OURO_MI_ROWS 32
+
+typedef struct OuroInterpolate {
+    AVFrame *out;
+    uint8_t *room;
+    size_t room_size;
+    int alpha;
+} OuroInterpolate;
+
+/* where `wide` x `rows` pixels stand from x, y on, if those outside are what stands at the edge */
+static const uint8_t *place_ouro(const AVFrame *f, int plane, int w, int h, int x, int y, int wide, int rows, uint8_t *room, int *linesize)
+{
+    const uint8_t *data = f->data[plane];
+    const ptrdiff_t line = f->linesize[plane];
+
+    if (x >= 0 && y >= 0 && x + wide <= w && y + rows <= h && line > 0) {
+        *linesize = line;
+        return data + x + y * line;
+    }
+    for (int j = 0; j < rows; j++) {
+        const uint8_t *row = data + av_clip(y + j, 0, h - 1) * line;
+        for (int i = 0; i < wide; i++)
+            room[j * 32 + i] = row[av_clip(x + i, 0, w - 1)];
+    }
+    *linesize = 32;
+    return room;
+}
+
+typedef struct OuroRows {
+    MIContext *mi_ctx;
+    uint32_t *sums;
+    uint16_t *weights;
+    uint8_t *count;
+    size_t all;
+    int width, height, top, bottom, alpha;
+} OuroRows;
+
+/* Adds the pixels from x0, y0 up to x1, y1, those of them that stand in these rows: ADD_PIXELS for all. table: the weights, that of x0, y0 first */
+static void add_block_ouro(const OuroRows *t, int x0, int y0, int x1, int y1, int mv_x, int mv_y, const uint8_t *table, int pitch)
+{
+    const MIContext *mi_ctx = t->mi_ctx;
+    const int width = t->width, alpha = t->alpha;
+    const int s_x = (mv_x * alpha) / ALPHA_MAX, s_y = (mv_y * alpha) / ALPHA_MAX;
+    const int t_x = -mv_x * (ALPHA_MAX - alpha) / ALPHA_MAX, t_y = -mv_y * (ALPHA_MAX - alpha) / ALPHA_MAX;
+    uint8_t counted[32 * 32], room[2][32 * 32], k[32];
+
+    if (y0 < t->top) {
+        table += (t->top - y0) * pitch;
+        y0 = t->top;
+    }
+    y1 = FFMIN(y1, t->bottom);
+    if (y0 >= y1 || x0 >= x1)
+        return;
+    for (int plane = 0; plane < mi_ctx->nb_planes; plane++) {
+        const int chroma = plane == 1 || plane == 2, sw = chroma ? mi_ctx->log2_chroma_w : 0, sh = chroma ? mi_ctx->log2_chroma_h : 0;
+        /* a pixel of a smaller plane is that of the last one that shares it */
+        const int x = x0 >> sw, y = y0 >> sh, wide = (x1 >> sw) - x, rows = (y1 >> sh) - y;
+        const int w = width >> sw, h = t->height >> sh;
+        const int64_t at = (y - (t->top >> sh)) * (int64_t)w + x, places = (rows - 1) * (int64_t)w + wide;
+        const uint8_t *s, *b;
+        int ls, lb;
+
+        if (wide <= 0 || rows <= 0)
+            continue;
+        s = place_ouro(mi_ctx->frames[1].avf, plane, w, h, x + s_x / (1 << sw), y + s_y / (1 << sh), wide, rows, room[0], &ls);
+        b = place_ouro(mi_ctx->frames[2].avf, plane, w, h, x + t_x / (1 << sw), y + t_y / (1 << sh), wide, rows, room[1], &lb);
+        if (!plane) {
+            const int32_t set[7] = { rows, wide, w, pitch, ls, lb, alpha };
+            ouro_miluma(t->sums + at, places, t->weights + at, places, t->count + at, places, table, (rows - 1) * pitch + wide,
+                        s, (rows - 1) * (int64_t)ls + wide, b, (rows - 1) * (int64_t)lb + wide, counted, sizeof(counted), set, 7);
+        } else {
+            const int from = ((y << sh) + (1 << sh) - 1 - y0) * 32 + (x << sw) + (1 << sw) - 1 - x0;
+            const int32_t set[8] = { rows, wide, w, ls, lb, alpha, 1 << sw, 32 << sh };
+            ouro_michroma(t->sums + plane * t->all + at, places, counted + from, sizeof(counted) - from,
+                          s, (rows - 1) * (int64_t)ls + wide, b, (rows - 1) * (int64_t)lb + wide, set, 8, k, 32);
+        }
+    }
+}
+
+/* var_size_bmc */
+static void add_parts_ouro(const OuroRows *t, const Block *block, int x_mb, int y_mb, int n, const uint8_t *full)
+{
+    for (int i = 0; i < 4; i++) {
+        const Block *sb = &block->subs[i];
+        const int size = 1 << (n - 1), x = x_mb + ((i & 1) << (n - 1)), y = y_mb + ((i >> 1) << (n - 1));
+
+        if (sb->sb)
+            add_parts_ouro(t, sb, x, y, n - 1, full);
+        else
+            add_block_ouro(t, x, y, x + size, y + size, sb->mvs[0][0] * 2, sb->mvs[0][1] * 2, full, 32);
+    }
+}
+
+/* the weights of bilateral_obmc for MC_MODE_AOBMC, which are smaller where a neighbour's match says so */
+static void adapt_ouro(MIContext *mi_ctx, const Block *block, int mb_x, int mb_y, const uint8_t *table, uint8_t *to)
+{
+    const int log2 = mi_ctx->log2_mb_size, half = mi_ctx->mb_size / 2, size = 2 * mi_ctx->mb_size;
+
+    memcpy(to, table, size * size);
+    for (int part = 0; part < 16; part++) {
+        const int nb_x = ((part & 3) * 2 - 3) / 2, nb_y = ((part >> 2) * 2 - 3) / 2, x = mb_x + nb_x, y = mb_y + nb_y;
+        const Block *nb;
+        uint64_t sbad;
+
+        if (!nb_x && !nb_y || x < 0 || y < 0 || x >= mi_ctx->b_width || y >= mi_ctx->b_height)
+            continue;
+        sbad = get_sbad(&mi_ctx->me_ctx, x << log2, y << log2, (x << log2) + block->mvs[0][0], (y << log2) + block->mvs[0][1]);
+        nb = &mi_ctx->int_blocks[x + y * mi_ctx->b_width];
+        if (sbad && sbad != UINT64_MAX && nb->sbad != UINT64_MAX) {
+            const int phi = av_clip(ALPHA_MAX * nb->sbad / sbad, 0, ALPHA_MAX);
+            for (int j = (part >> 2) * half; j < ((part >> 2) + 1) * half; j++)
+                for (int i = (part & 3) * half; i < ((part & 3) + 1) * half; i++)
+                    to[j * size + i] = to[j * size + i] * phi / ALPHA_MAX;
+        }
+    }
+}
+
+static int interpolate_rows_ouro(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
+{
+    MIContext *mi_ctx = ctx->priv;
+    const OuroInterpolate *t = arg;
+    const AVFrame *before = mi_ctx->frames[1].avf, *behind = mi_ctx->frames[2].avf;
+    const int width = t->out->width, height = t->out->height, alpha = t->alpha, planes = mi_ctx->nb_planes;
+    const int size = 2 << mi_ctx->log2_mb_size, bands = (height + OURO_MI_ROWS - 1) / OURO_MI_ROWS;
+    const uint8_t *table = obmc_tab_linear[4 - mi_ctx->log2_mb_size];
+    const size_t all = width * (size_t)OURO_MI_ROWS;
+    uint32_t *sums = (uint32_t *)(t->room + jobnr * t->room_size);
+    uint16_t *weights = (uint16_t *)(sums + 4 * all), *some = weights + all;
+    OuroRows rows = { .mi_ctx = mi_ctx, .sums = sums, .weights = weights, .count = (uint8_t *)(some + width), .all = all, .width = width, .height = height, .alpha = alpha };
+    uint8_t adapted[32 * 32], full[32 * 32];
+
+    memset(full, PX_WEIGHT_MAX, sizeof(full));
+    for (int band = ff_slice_pos(bands, jobnr, nb_jobs); band < ff_slice_pos(bands, jobnr + 1, nb_jobs); band++) {
+        const int top = band * OURO_MI_ROWS, bottom = FFMIN(top + OURO_MI_ROWS, height);
+
+        rows.top = top;
+        rows.bottom = bottom;
+        memset(sums, 0, planes * all * sizeof(*sums));
+        memset(weights, 0, all * sizeof(*weights));
+        memset(rows.count, 0, all);
+        for (int dir = 0; dir < (mi_ctx->me_mode == ME_MODE_BIDIR ? 2 : 1); dir++)
+            for (int mb_y = 0; mb_y < mi_ctx->b_height; mb_y++)
+                for (int mb_x = 0; mb_x < mi_ctx->b_width; mb_x++) {
+                    int start_x = (mb_x << mi_ctx->log2_mb_size) - mi_ctx->mb_size / 2;
+                    int start_y = (mb_y << mi_ctx->log2_mb_size) - mi_ctx->mb_size / 2;
+                    const uint8_t *b = table;
+                    int mv_x, mv_y, x0, y0;
+
+                    if (mi_ctx->me_mode == ME_MODE_BIDIR) {
+                        const Block *block = &mi_ctx->frames[2 - dir].blocks[mb_x + mb_y * mi_ctx->b_width];
+                        const int a = dir ? alpha : (ALPHA_MAX - alpha);
+                        mv_x = block->mvs[dir][0];
+                        mv_y = block->mvs[dir][1];
+                        start_x += mv_x * a / ALPHA_MAX;
+                        start_y += mv_y * a / ALPHA_MAX;
+                        if (dir) {
+                            mv_x = -mv_x;
+                            mv_y = -mv_y;
+                        }
+                    } else {
+                        const Block *block = &mi_ctx->int_blocks[mb_x + mb_y * mi_ctx->b_width];
+                        if (start_y >= bottom || start_y + size <= top)
+                            continue;
+                        if (block->sb)
+                            add_parts_ouro(&rows, block, mb_x << mi_ctx->log2_mb_size, mb_y << mi_ctx->log2_mb_size, mi_ctx->log2_mb_size, full);
+                        if (mi_ctx->mc_mode == MC_MODE_AOBMC) {
+                            adapt_ouro(mi_ctx, block, mb_x, mb_y, table, adapted);
+                            b = adapted;
+                        }
+                        mv_x = block->mvs[0][0] * 2;
+                        mv_y = block->mvs[0][1] * 2;
+                    }
+                    x0 = FFMAX(start_x, 0);
+                    y0 = FFMAX(start_y, 0);
+                    if (y0 - start_y < size && x0 - start_x < size)
+                        add_block_ouro(&rows, x0, y0, FFMIN(start_x + size, width - 1), FFMIN(start_y + size, height - 1), mv_x, mv_y,
+                                       b + (x0 - start_x) + (y0 - start_y) * size, size);
+                }
+        for (int plane = 0; plane < planes; plane++) {
+            const int chroma = plane == 1 || plane == 2, sw = chroma ? mi_ctx->log2_chroma_w : 0, sh = chroma ? mi_ctx->log2_chroma_h : 0;
+            const int w = width >> sw;
+            for (int y = top >> sh; y < bottom >> sh; y++) {
+                const uint16_t *row = weights + (((y + 1) << sh) - 1 - top) * (ptrdiff_t)width;
+                const int32_t set = alpha;
+                if (sw) {
+                    ouro_mipick(some, w, row + 1, 2 * w - 1);
+                    row = some;
+                }
+                ouro_miend(sums + plane * all + (y - (top >> sh)) * (ptrdiff_t)w, w, row, w,
+                           before->data[plane] + y * (ptrdiff_t)before->linesize[plane], w,
+                           behind->data[plane] + y * (ptrdiff_t)behind->linesize[plane], w, &set, 1,
+                           t->out->data[plane] + y * (ptrdiff_t)t->out->linesize[plane], w);
+            }
+        }
+    }
+    return 0;
+}
+
+/* 1 if FFmpeg's own code has to do it */
+static int interpolate_ouro(AVFilterContext *ctx, int alpha, AVFrame *out)
+{
+    MIContext *mi_ctx = ctx->priv;
+    const int jobs = FFMIN((out->height + OURO_MI_ROWS - 1) / OURO_MI_ROWS, ff_filter_get_nb_threads(ctx));
+    OuroInterpolate t = { .out = out, .alpha = alpha };
+
+    if (mi_ctx->log2_chroma_w > 1 || mi_ctx->log2_chroma_h > 1 || mi_ctx->mb_size > 16 || alpha <= 0 || alpha >= ALPHA_MAX ||
+        out->width & ((1 << mi_ctx->log2_chroma_w) - 1) || out->height & ((1 << mi_ctx->log2_chroma_h) - 1))
+        return 1;
+    /* where blocks do not fill the picture, bilateral_obmc asks neighbours that are not there, and what it finds is left from before: leave that as it is */
+    if (mi_ctx->me_mode == ME_MODE_BILAT && mi_ctx->mc_mode == MC_MODE_AOBMC && (out->width | out->height) & (mi_ctx->mb_size - 1))
+        return 1;
+    t.room_size = FFALIGN(out->width * (size_t)OURO_MI_ROWS * (4 * 4 + 2 + 1) + 2 * out->width, 64);
+    t.room = av_malloc_array(jobs, t.room_size);
+    if (!t.room)
+        return 1;
+    ff_filter_execute(ctx, interpolate_rows_ouro, &t, NULL, jobs);
+    av_free(t.room);
+    return 0;
+}
+#endif
+
 static void interpolate(AVFilterLink *inlink, AVFrame *avf_out)
 {
     AVFilterContext *ctx = inlink->dst;
@@ -1144,6 +1401,10 @@ static void interpolate(AVFilterLink *inlink, AVFrame *avf_out)
             break;
         case MI_MODE_MCI:
             if (mi_ctx->me_mode == ME_MODE_BIDIR) {
+#ifdef OURO_LOOPS
+                if (!interpolate_ouro(ctx, alpha, avf_out))
+                    break;
+#endif
                 bidirectional_obmc(mi_ctx, alpha);
                 set_frame_data(mi_ctx, alpha, avf_out);
 
@@ -1151,6 +1412,10 @@ static void interpolate(AVFilterLink *inlink, AVFrame *avf_out)
                 int mb_x, mb_y;
                 Block *block;
 
+#ifdef OURO_LOOPS
+                if (!interpolate_ouro(ctx, alpha, avf_out))
+                    break;
+#endif
                 for (y = 0; y < mi_ctx->frames[0].avf->height; y++)
                     for (x = 0; x < mi_ctx->frames[0].avf->width; x++)
                         mi_ctx->pixel_refs[x + y * mi_ctx->frames[0].avf->width].nb = 0;
@@ -1276,6 +1541,9 @@ const FFFilter ff_vf_minterpolate = {
     .p.name        = "minterpolate",
     .p.description = NULL_IF_CONFIG_SMALL("Frame rate conversion using Motion Interpolation."),
     .p.priv_class  = &minterpolate_class,
+#ifdef OURO_LOOPS
+    .p.flags       = AVFILTER_FLAG_SLICE_THREADS,
+#endif
     .priv_size     = sizeof(MIContext),
     .uninit        = uninit,
     FILTER_INPUTS(minterpolate_inputs),

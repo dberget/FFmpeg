@@ -31,7 +31,31 @@ OBJS-$(HAVE_LIBC_MSVCRT)                     += file_open.o
 OBJS-$(HAVE_THREADS)                         += pthread.o
 
 # loops in Ouro, see ouro/README.md
-OBJS-$(ARCH_AARCH64) += ouro/ouro_dct8.o \
+OBJS-$(ARCH_AARCH64) += ouro/ouro_mesad.o \
+    ouro/ouro_mipick.o \
+    ouro/ouro_miend.o \
+    ouro/ouro_michroma.o \
+    ouro/ouro_miluma.o \
+    ouro/ouro_mono.o \
+    ouro/ouro_vgout16.o \
+    ouro/ouro_vgout8.o \
+    ouro/ouro_vgin16.o \
+    ouro/ouro_vgin8.o \
+    ouro/ouro_vgqian.o \
+    ouro/ouro_vghard.o \
+    ouro/ouro_vgsoft.o \
+    ouro/ouro_vgzip.o \
+    ouro/ouro_vgsplit.o \
+    ouro/ouro_vgsum7.o \
+    ouro/ouro_vgsum9.o \
+    ouro/ouro_gfout16.o \
+    ouro/ouro_gfout8.o \
+    ouro/ouro_gfab.o \
+    ouro/ouro_gfmul.o \
+    ouro/ouro_gfin16.o \
+    ouro/ouro_gfin8.o \
+    ouro/ouro_gfbox.o \
+    ouro/ouro_dct8.o \
     ouro/ouro_dct8rows.o \
     ouro/ouro_dct16.o \
     ouro/ouro_dct16rows.o \
@@ -140,6 +164,30 @@ OBJS-$(ARCH_AARCH64) += ouro/ouro_dct8.o \
     ouro/ouros_lut_planar_8bits.o \
     ouro/ouros_negate8.o
 OBJS-$(ARCH_X86_64) += ouro/x86/pick.o \
+    ouro/x86/ouro_mesad_avx2.o ouro/x86/ouro_mesad_any.o \
+    ouro/x86/ouro_mipick_avx2.o ouro/x86/ouro_mipick_any.o \
+    ouro/x86/ouro_miend_avx2.o ouro/x86/ouro_miend_any.o \
+    ouro/x86/ouro_michroma_avx2.o ouro/x86/ouro_michroma_any.o \
+    ouro/x86/ouro_miluma_avx2.o ouro/x86/ouro_miluma_any.o \
+    ouro/x86/ouro_mono_avx2.o ouro/x86/ouro_mono_any.o \
+    ouro/x86/ouro_vgout16_avx2.o ouro/x86/ouro_vgout16_any.o \
+    ouro/x86/ouro_vgout8_avx2.o ouro/x86/ouro_vgout8_any.o \
+    ouro/x86/ouro_vgin16_avx2.o ouro/x86/ouro_vgin16_any.o \
+    ouro/x86/ouro_vgin8_avx2.o ouro/x86/ouro_vgin8_any.o \
+    ouro/x86/ouro_vgqian_avx2.o ouro/x86/ouro_vgqian_any.o \
+    ouro/x86/ouro_vghard_avx2.o ouro/x86/ouro_vghard_any.o \
+    ouro/x86/ouro_vgsoft_avx2.o ouro/x86/ouro_vgsoft_any.o \
+    ouro/x86/ouro_vgzip_avx2.o ouro/x86/ouro_vgzip_any.o \
+    ouro/x86/ouro_vgsplit_avx2.o ouro/x86/ouro_vgsplit_any.o \
+    ouro/x86/ouro_vgsum7_avx2.o ouro/x86/ouro_vgsum7_any.o \
+    ouro/x86/ouro_vgsum9_avx2.o ouro/x86/ouro_vgsum9_any.o \
+    ouro/x86/ouro_gfout16_avx2.o ouro/x86/ouro_gfout16_any.o \
+    ouro/x86/ouro_gfout8_avx2.o ouro/x86/ouro_gfout8_any.o \
+    ouro/x86/ouro_gfab_avx2.o ouro/x86/ouro_gfab_any.o \
+    ouro/x86/ouro_gfmul_avx2.o ouro/x86/ouro_gfmul_any.o \
+    ouro/x86/ouro_gfin16_avx2.o ouro/x86/ouro_gfin16_any.o \
+    ouro/x86/ouro_gfin8_avx2.o ouro/x86/ouro_gfin8_any.o \
+    ouro/x86/ouro_gfbox_avx2.o ouro/x86/ouro_gfbox_any.o \
     ouro/x86/ouro_dct8_avx2.o ouro/x86/ouro_dct8_any.o \
     ouro/x86/ouro_dct8rows_avx2.o ouro/x86/ouro_dct8rows_any.o \
     ouro/x86/ouro_dct16_avx2.o ouro/x86/ouro_dct16_any.o \

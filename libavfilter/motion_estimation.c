@@ -18,8 +18,14 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#define OURO_X86 1
+#include "libavfilter/ouro/ouro.h"
+
 #include "libavutil/common.h"
 #include "motion_estimation.h"
+#ifdef OURO_LOOPS
+#include "ouro/ouro_mesad.h"
+#endif
 
 static const int8_t sqr1[8][2]  = {{ 0,-1}, { 0, 1}, {-1, 0}, { 1, 0}, {-1,-1}, {-1, 1}, { 1,-1}, { 1, 1}};
 static const int8_t dia1[4][2]  = {{-1, 0}, { 0,-1}, { 1, 0}, { 0, 1}};
@@ -68,6 +74,15 @@ uint64_t ff_me_cmp_sad(AVMotionEstContext *me_ctx, int x_mb, int y_mb, int x_mv,
     data_ref += y_mv * linesize;
     data_cur += y_mb * linesize;
 
+#ifdef OURO_LOOPS
+    if (linesize > 0) {
+        const int64_t size = (me_ctx->mb_size - 1) * (int64_t)linesize + me_ctx->mb_size;
+        const int32_t set[3] = { me_ctx->mb_size, me_ctx->mb_size, linesize };
+        int32_t all[1] = { 0 };
+        ouro_mesad(data_ref + x_mv, size, data_cur + x_mb, size, set, 3, all, 1);
+        return all[0];
+    }
+#endif
     for (j = 0; j < me_ctx->mb_size; j++)
         for (i = 0; i < me_ctx->mb_size; i++)
             sad += FFABS(data_ref[x_mv + i + j * linesize] - data_cur[x_mb + i + j * linesize]);

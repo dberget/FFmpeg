@@ -18,6 +18,9 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#define OURO_X86 1
+#include "libavfilter/ouro/ouro.h"
+
 #include <float.h>
 
 #include "libavutil/opt.h"
@@ -40,6 +43,11 @@ typedef struct MonochromeContext {
                     int jobnr, int nb_jobs);
     int (*clear_uv)(AVFilterContext *s, void *arg,
                     int jobnr, int nb_jobs);
+#ifdef OURO_LOOPS
+    float ouro_through[256 * 256]; /* what the filter lets through of a colour of 8 bits */
+    float ouro_for[3];
+    int ouro_made;
+#endif
 } MonochromeContext;
 
 static float envelope(const float x)
@@ -76,6 +84,30 @@ static float filter(float b, float r, float u, float v, float size)
     t = tt + (1.f - tt) * ihigh;             \
     ny = (1.f - t) * y + t * ny * y;
 
+#ifdef OURO_LOOPS
+#include "ouro/ouro_mono.h"
+
+static void monochrome_table_ouro(MonochromeContext *s)
+{
+    const float imax = 1.f / 255.f;
+    const float size = 1.f / s->size;
+    const float b = s->b * .5f;
+    const float r = s->r * .5f;
+    const float now[3] = { s->b, s->r, s->size };
+
+    if (s->ouro_made && !memcmp(now, s->ouro_for, sizeof(now)))
+        return;
+    for (int i = 0; i < 256; i++)
+        for (int j = 0; j < 256; j++) {
+            float u = i * imax - .5f;
+            float v = j * imax - .5f;
+            s->ouro_through[i << 8 | j] = filter(b, r, u, v, size);
+        }
+    memcpy(s->ouro_for, now, sizeof(now));
+    s->ouro_made = 1;
+}
+#endif
+
 static int monochrome_slice8(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
 {
     MonochromeContext *s = ctx->priv;
@@ -103,6 +135,19 @@ static int monochrome_slice8(AVFilterContext *ctx, void *arg, int jobnr, int nb_
         uint8_t *uptr = frame->data[1] + cy * ulinesize;
         uint8_t *vptr = frame->data[2] + cy * vlinesize;
 
+#ifdef OURO_LOOPS
+        for (int x = 0; x < width; x += 512) {
+            float through[512];
+            const int n = FFMIN(width - x, 512);
+            for (int k = 0; k < n; k++) {
+                const int cx = (x + k) >> subw;
+                through[k] = s->ouro_through[uptr[cx] << 8 | vptr[cx]];
+            }
+            ouro_mono(yptr + x, n, (const uint32_t *)through, n, (const uint32_t *)&ihigh, 1);
+        }
+        yptr += ylinesize;
+        continue;
+#endif
         for (int x = 0; x < width; x++) {
             PROCESS()
 
@@ -213,6 +258,10 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *frame)
     AVFilterContext *ctx = inlink->dst;
     MonochromeContext *s = ctx->priv;
 
+#ifdef OURO_LOOPS
+    if (s->do_slice == monochrome_slice8)
+        monochrome_table_ouro(s);
+#endif
     ff_filter_execute(ctx, s->do_slice, frame, NULL,
                       FFMIN(frame->height, ff_filter_get_nb_threads(ctx)));
     ff_filter_execute(ctx, s->clear_uv, frame, NULL,
