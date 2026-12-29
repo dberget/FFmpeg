@@ -19,6 +19,8 @@
  */
 
 #define OURO_X86 1 /* its loops are there for x86-64, too */
+#define OURO_X86 1
+#include "libavfilter/ouro/ouro.h"
 #include "libavfilter/ouro/ouro.h"
 
 #include <float.h>
@@ -103,6 +105,11 @@ static float lerpf(float v0, float v1, float f)
     ng = lerpf(ng, g, preserve);                                    \
     nb = lerpf(nb, b, preserve);
 
+#ifdef OURO_LOOPS
+#include "ouro/ouro_coltemp16.h"
+#include "ouro/ouro_coltemp8.h"
+#endif
+
 static int temperature_slice8(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
 {
     ColorTemperatureContext *s = ctx->priv;
@@ -120,6 +127,19 @@ static int temperature_slice8(AVFilterContext *ctx, void *arg, int jobnr, int nb
     uint8_t *gptr = frame->data[0] + slice_start * glinesize;
     uint8_t *bptr = frame->data[1] + slice_start * blinesize;
     uint8_t *rptr = frame->data[2] + slice_start * rlinesize;
+
+#ifdef OURO_LOOPS
+    if (width > 0) {
+        const float q[6] = { color[0], color[1], color[2], mix, preserve };
+        for (int y = slice_start; y < slice_end; y++) {
+            ouro_coltemp8(rptr, width, gptr, width, bptr, width, (const uint32_t *)q, 6);
+            gptr += glinesize;
+            bptr += blinesize;
+            rptr += rlinesize;
+        }
+        return 0;
+    }
+#endif
 
     for (int y = slice_start; y < slice_end; y++) {
         for (int x = 0; x < width; x++) {
@@ -162,6 +182,19 @@ static int temperature_slice16(AVFilterContext *ctx, void *arg, int jobnr, int n
     uint16_t *gptr = (uint16_t *)frame->data[0] + slice_start * glinesize;
     uint16_t *bptr = (uint16_t *)frame->data[1] + slice_start * blinesize;
     uint16_t *rptr = (uint16_t *)frame->data[2] + slice_start * rlinesize;
+
+#ifdef OURO_LOOPS
+    if (width > 0) {
+        const float q[6] = { color[0], color[1], color[2], mix, preserve, (1 << depth) - 1 };
+        for (int y = slice_start; y < slice_end; y++) {
+            ouro_coltemp16(rptr, width, gptr, width, bptr, width, (const uint32_t *)q, 6);
+            gptr += glinesize;
+            bptr += blinesize;
+            rptr += rlinesize;
+        }
+        return 0;
+    }
+#endif
 
     for (int y = slice_start; y < slice_end; y++) {
         for (int x = 0; x < width; x++) {

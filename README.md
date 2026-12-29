@@ -18,13 +18,21 @@
 | minterpolate=mi_mode=blend | 1956 ms | 191 ms | 10.2 |
 | median=3 (7x7) | 3085 ms | 320 ms | 9.6 |
 | nlmeans, 40 frames | 23700 ms | 2942 ms | 8.1 |
+| chromakey | 1308 ms | 161 ms | 8.1 |
+| chromakey=green:.2:.3 | 1527 ms | 189 ms | 8.1 |
 | chromanr | 4968 ms | 661 ms | 7.5 |
 | vmafmotion | 1686 ms | 226 ms | 7.5 |
+| edgedetect=mode=colormix | 11033 ms | 1659 ms | 6.7 |
 | tmedian | 797 ms | 129 ms | 6.2 |
 | removegrain=8 | 755 ms | 128 ms | 5.9 |
+| edgedetect | 3670 ms | 619 ms | 5.9 |
 | nlmeans=s=3, 40 frames | 23749 ms | 4108 ms | 5.8 |
 | amplify | 727 ms | 130 ms | 5.6 |
+| tblend=all_mode=interpolate | 787 ms | 140 ms | 5.6 |
+| fieldmatch | 2027 ms | 376 ms | 5.4 |
+| hsvkey=30:.4:.4 | 894 ms | 166 ms | 5.4 |
 | drawgrid=w=40:h=40 | 841 ms | 158 ms | 5.3 |
+| hsvkey=30:.4:.4:.2:.3 | 1018 ms | 191 ms | 5.3 |
 | bitplanenoise | 628 ms | 121 ms | 5.2 |
 | dilation | 682 ms | 133 ms | 5.1 |
 | erosion | 701 ms | 138 ms | 5.1 |
@@ -32,7 +40,6 @@
 | shear | 546 ms | 119 ms | 4.6 |
 | hqx=3 | 4560 ms | 1006 ms | 4.5 |
 | atadenoise | 777 ms | 185 ms | 4.2 |
-| edgedetect | 4952 ms | 1244 ms | 4.0 |
 | gblur=10:steps=3 | 1489 ms | 373 ms | 4.0 |
 | cas=.5 | 731 ms | 186 ms | 3.9 |
 | guided=mode=fast | 658 ms | 170 ms | 3.9 |
@@ -42,19 +49,22 @@
 | xfade=fadeslow | 1792 ms | 474 ms | 3.8 |
 | xbr=2 | 4452 ms | 1210 ms | 3.7 |
 | avgblur | 517 ms | 152 ms | 3.4 |
+| blurdetect | 4367 ms | 1274 ms | 3.4 |
 | yadif | 682 ms | 205 ms | 3.3 |
 | cas=.5, yuv420p10 | 798 ms | 243 ms | 3.3 |
 | gradfun | 1162 ms | 360 ms | 3.2 |
 | dctdnoiz=s=5, rgb24, 40 frames | 6376 ms | 1998 ms | 3.2 |
 | kerndeint | 576 ms | 184 ms | 3.1 |
 | colortemperature=5000, rgb24 | 440 ms | 143 ms | 3.1 |
+| telecine,fieldmatch,decimate | 2368 ms | 756 ms | 3.1 |
 | xbr=3 | 4828 ms | 1636 ms | 3.0 |
-| blurdetect | 4608 ms | 1580 ms | 2.9 |
 | huesaturation | 736 ms | 262 ms | 2.8 |
 | gblur | 737 ms | 268 ms | 2.8 |
 | monochrome | 495 ms | 177 ms | 2.8 |
+| selectivecolor=reds=.3 | 643 ms | 240 ms | 2.7 |
 | colorchannelmixer | 342 ms | 134 ms | 2.6 |
 | xfade=dissolve | 866 ms | 327 ms | 2.6 |
+| hsvhold=30:.4:.4:.2:.3 | 357 ms | 139 ms | 2.6 |
 | tmidequalizer | 1332 ms | 533 ms | 2.5 |
 | unsharp | 393 ms | 158 ms | 2.5 |
 | colorbalance=.3, rgb24 | 724 ms | 298 ms | 2.4 |
@@ -67,15 +77,16 @@
 | entropy | 655 ms | 306 ms | 2.1 |
 | lut3d (17x17x17), rgb24 | 1133 ms | 529 ms | 2.1 |
 | xfade=radial | 788 ms | 367 ms | 2.1 |
+| tblend=all_mode=softdifference | 290 ms | 139 ms | 2.1 |
 | estdif | 8022 ms | 4039 ms | 2.0 |
 | rotate=.3 | 770 ms | 390 ms | 2.0 |
-| chromakey | 1573 ms | 842 ms | 1.9 |
 | photosensitivity | 529 ms | 279 ms | 1.9 |
 | hqdn3d | 1229 ms | 639 ms | 1.9 |
 | histeq, rgb24 | 1960 ms | 1048 ms | 1.9 |
 | mestimate, 40 frames | 6249 ms | 3329 ms | 1.9 |
 | xfade=hlslice | 583 ms | 300 ms | 1.9 |
 | xfade=fadegrays | 713 ms | 372 ms | 1.9 |
+| selectivecolor with five ranges | 1265 ms | 666 ms | 1.9 |
 | kirsch | 291 ms | 160 ms | 1.8 |
 | tinterlace | 312 ms | 174 ms | 1.8 |
 | xfade=circleopen | 652 ms | 363 ms | 1.8 |
@@ -85,17 +96,22 @@
 | lenscorrection | 202 ms | 121 ms | 1.7 |
 | xfade=circlecrop | 547 ms | 313 ms | 1.7 |
 | xfade=smoothup | 574 ms | 332 ms | 1.7 |
+| tblend=all_mode=softlight | 233 ms | 140 ms | 1.7 |
+| tblend=all_mode=hardoverlay | 233 ms | 141 ms | 1.7 |
 | histogram | 930 ms | 580 ms | 1.6 |
 | signalstats | 801 ms | 492 ms | 1.6 |
 | vibrance=.3, rgb24 | 372 ms | 235 ms | 1.6 |
 | lut3d, gbrp10 | 1650 ms | 1033 ms | 1.6 |
 | tonemap=mobius, with the way to float and back | 1250 ms | 773 ms | 1.6 |
 | xfade=diagtl | 582 ms | 371 ms | 1.6 |
+| tblend=all_mode=vividlight | 221 ms | 140 ms | 1.6 |
+| colortemperature=5000 | 202 ms | 129 ms | 1.6 |
 | backgroundkey | 200 ms | 131 ms | 1.5 |
 | tmix | 211 ms | 138 ms | 1.5 |
 | siti | 4481 ms | 3022 ms | 1.5 |
 | deflicker | 404 ms | 274 ms | 1.5 |
 | colorlevels=rimin=.1, rgb24 | 213 ms | 142 ms | 1.5 |
+| tblend=all_mode=harmonic | 209 ms | 139 ms | 1.5 |
 | tlut2 | 167 ms | 117 ms | 1.4 |
 | rgbashift | 205 ms | 146 ms | 1.4 |
 | lutrgb | 183 ms | 130 ms | 1.4 |
@@ -147,10 +163,15 @@ Whole runs on ten seconds of 1080i, Apple M3 Pro, on a computer that did other w
 | tmedian=radius=2 | 391 ms | 29 ms | 13.6 |
 | minterpolate=me_mode=bidir | 27627 ms | 2455 ms | 11.3 |
 | median=3 (7x7) | 648 ms | 62 ms | 10.5 |
+| chromakey | 533 ms | 52 ms | 10.2 |
 | minterpolate=mi_mode=blend | 361 ms | 39 ms | 9.3 |
+| hsvkey=30:.4:.4 | 410 ms | 50 ms | 8.2 |
 | drawgrid=w=40:h=40 | 189 ms | 25 ms | 7.6 |
+| tblend=all_mode=interpolate | 289 ms | 38 ms | 7.6 |
 | tmedian | 194 ms | 26 ms | 7.4 |
+| chromakey=green:.2:.3 | 594 ms | 80 ms | 7.4 |
 | vmafmotion | 317 ms | 47 ms | 6.7 |
+| hsvkey=30:.4:.4:.2:.3 | 450 ms | 69 ms | 6.5 |
 | nlmeans | 21044 ms | 3987 ms | 5.3 |
 | hqx=3 | 1496 ms | 324 ms | 4.6 |
 | hqx=4 | 2071 ms | 463 ms | 4.5 |
@@ -163,6 +184,7 @@ Whole runs on ten seconds of 1080i, Apple M3 Pro, on a computer that did other w
 | colorbalance=.3, rgb24 | 369 ms | 93 ms | 4.0 |
 | unsharp=5:5:1:5:5:1 | 139 ms | 37 ms | 3.8 |
 | nlmeans=s=3 | 21172 ms | 5519 ms | 3.8 |
+| hsvhold=30:.4:.4:.2:.3 | 142 ms | 39 ms | 3.6 |
 | cas=.5 | 232 ms | 67 ms | 3.5 |
 | xfade=dissolve | 335 ms | 98 ms | 3.4 |
 | guided=mode=fast | 206 ms | 68 ms | 3.0 |
@@ -172,13 +194,16 @@ Whole runs on ten seconds of 1080i, Apple M3 Pro, on a computer that did other w
 | xfade=radial | 365 ms | 124 ms | 2.9 |
 | unsharp | 101 ms | 36 ms | 2.8 |
 | vaguedenoiser | 1583 ms | 557 ms | 2.8 |
+| edgedetect=mode=colormix | 2772 ms | 987 ms | 2.8 |
 | drawbox=20:20:600:400:red@.5 | 48 ms | 18 ms | 2.7 |
 | colortemperature=5000, rgb24 | 119 ms | 44 ms | 2.7 |
 | cas=.5, yuv420p10 | 231 ms | 86 ms | 2.7 |
 | xbr=2 | 1507 ms | 555 ms | 2.7 |
 | xbr=3 | 1747 ms | 646 ms | 2.7 |
+| edgedetect | 940 ms | 348 ms | 2.7 |
 | inflate | 67 ms | 26 ms | 2.6 |
 | xfade=circlecrop | 244 ms | 95 ms | 2.6 |
+| selectivecolor=reds=.3 | 208 ms | 79 ms | 2.6 |
 | deflate | 68 ms | 27 ms | 2.5 |
 | histeq, rgb24 | 605 ms | 245 ms | 2.5 |
 | lut3d (17x17x17), rgb24 | 330 ms | 134 ms | 2.5 |
@@ -188,16 +213,32 @@ Whole runs on ten seconds of 1080i, Apple M3 Pro, on a computer that did other w
 | normalize | 300 ms | 134 ms | 2.3 |
 | bitplanenoise | 76 ms | 35 ms | 2.2 |
 | xfade=hlslice | 197 ms | 90 ms | 2.2 |
+| fieldmatch | 737 ms | 335 ms | 2.2 |
 | xbr=4 | 1646 ms | 842 ms | 2.0 |
 | tonemap=mobius, with the way to float and back | 242 ms | 123 ms | 2.0 |
 | xfade=circleopen | 235 ms | 117 ms | 2.0 |
+| blurdetect | 1122 ms | 550 ms | 2.0 |
+| tblend=all_mode=softdifference | 75 ms | 37 ms | 2.0 |
 | xfade=vuslice | 151 ms | 78 ms | 1.9 |
+| telecine,fieldmatch,decimate | 899 ms | 476 ms | 1.9 |
+| tblend=all_mode=hardoverlay | 72 ms | 37 ms | 1.9 |
+| tblend=all_mode=vividlight | 68 ms | 36 ms | 1.9 |
 | rgbashift=rh=5:gv=-3 | 57 ms | 31 ms | 1.8 |
 | xfade=distance | 263 ms | 144 ms | 1.8 |
 | xfade=fadegrays | 232 ms | 131 ms | 1.8 |
+| tblend=all_mode=geometric | 68 ms | 37 ms | 1.8 |
+| tblend=all_mode=harmonic | 68 ms | 37 ms | 1.8 |
+| tblend=all_mode=burn | 68 ms | 37 ms | 1.8 |
+| tblend=all_mode=overlay | 65 ms | 37 ms | 1.8 |
+| tblend=all_mode=hardlight | 65 ms | 37 ms | 1.8 |
+| tblend=all_mode=heat | 63 ms | 36 ms | 1.8 |
 | deband | 128 ms | 77 ms | 1.7 |
 | xfade=smoothleft | 184 ms | 106 ms | 1.7 |
 | xfade=diagtl | 196 ms | 114 ms | 1.7 |
+| tblend=all_mode=glow | 66 ms | 38 ms | 1.7 |
+| tblend=all_mode=softlight | 64 ms | 37 ms | 1.7 |
+| tblend=all_mode=freeze | 63 ms | 37 ms | 1.7 |
+| colortemperature=5000 | 72 ms | 43 ms | 1.7 |
 | colormatrix=bt601:bt709 | 39 ms | 24 ms | 1.6 |
 | tonemap=hable:desat=0, with the way to float and back | 147 ms | 93 ms | 1.6 |
 | xfade=smoothup | 159 ms | 101 ms | 1.6 |
@@ -206,10 +247,10 @@ Whole runs on ten seconds of 1080i, Apple M3 Pro, on a computer that did other w
 | bilateral | 161 ms | 110 ms | 1.5 |
 | bilateral=planes=15 | 232 ms | 155 ms | 1.5 |
 | xfade=horzopen | 148 ms | 102 ms | 1.5 |
+| selectivecolor with five ranges | 372 ms | 250 ms | 1.5 |
 | chromashift=cbh=5:crv=-3 | 27 ms | 21 ms | 1.3 |
-| edgedetect | 940 ms | 750 ms | 1.3 |
 | vibrance=.3, rgb24 | 100 ms | 76 ms | 1.3 |
-| blurdetect | 1123 ms | 943 ms | 1.2 |
+| chromahold | 31 ms | 24 ms | 1.3 |
 | lumakey | 37 ms | 34 ms | 1.1 |
 | hqdn3d | 186 ms | 164 ms | 1.1 |
 | bitplanenoise=3:1 | 172 ms | 182 ms | 0.9 |

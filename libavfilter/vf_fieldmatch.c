@@ -30,6 +30,8 @@
  * @see http://www.vapoursynth.com/about/
  */
 
+#define OURO_X86 1
+#include "libavfilter/ouro/ouro.h"
 #include <inttypes.h>
 
 #include "libavutil/avassert.h"
@@ -165,6 +167,10 @@ static int get_height(const FieldMatchContext *fm, const AVFrame *f, int plane, 
     return plane ? AV_CEIL_RSHIFT(f->height, fm->vsub[input]) : f->height;
 }
 
+#if defined(OURO_LOOPS) && ARCH_AARCH64
+#include "ouro/ouro_scene_sad.h"
+#endif
+
 static int64_t luma_abs_diff(const AVFrame *f1, const AVFrame *f2)
 {
     int x, y;
@@ -176,6 +182,15 @@ static int64_t luma_abs_diff(const AVFrame *f1, const AVFrame *f2)
     const int height = f1->height;
     int64_t acc = 0;
 
+#if defined(OURO_LOOPS) && ARCH_AARCH64
+    for (y = 0; width > 0 && y < height; y++) {
+        int64_t sum;
+        ouro_scene_sad(srcp1 + y * (ptrdiff_t)src1_linesize, width, srcp2 + y * (ptrdiff_t)src2_linesize, width, &sum, 1);
+        acc += sum;
+    }
+    if (width > 0)
+        return acc;
+#endif
     for (y = 0; y < height; y++) {
         for (x = 0; x < width; x++)
             acc += abs(srcp1[x] - srcp2[x]);
@@ -195,6 +210,80 @@ static void fill_buf(uint8_t *data, int w, int h, int linesize, uint8_t v)
     }
 }
 
+#ifdef OURO_LOOPS
+#include "ouro/ouro_fmabs.h"
+#include "ouro/ouro_fmcols.h"
+#include "ouro/ouro_fmcomb.h"
+#include "ouro/ouro_fmmap.h"
+#include "ouro/ouro_fmnear.h"
+#include "ouro/ouro_fmsums.h"
+
+/* The places that look combed: every row against the two above and below it, and near the edges against the same ones twice. */
+static void ouro_comb_mask(const FieldMatchContext *fm, const uint8_t *src, ptrdiff_t linesize, uint8_t *mask, ptrdiff_t mask_linesize, int w, int h)
+{
+    const int32_t q[2] = { fm->cthresh, fm->cthresh * 6 };
+
+    for (int y = 0; y < h; y++) {
+        const uint8_t *c = src + y * linesize;
+        const ptrdiff_t up = y ? -linesize : linesize, down = y < h - 1 ? linesize : -linesize;
+        const ptrdiff_t up2 = y < 2 ? 2 * linesize : -2 * linesize, down2 = y < h - 2 ? 2 * linesize : -2 * linesize;
+        ouro_fmcomb(c, w, c + up, w, c + down, w, c + up2, w, c + down2, w, q, 2, mask + y * mask_linesize, w);
+    }
+}
+
+/* What the rows from start to end add to the blocks: they are all in the same row of blocks, and so are xhalf places side by side. */
+static void ouro_comb_rows(const FieldMatchContext *fm, const uint8_t *mask, ptrdiff_t linesize, int w, int start, int end, int xblocks4)
+{
+    const int blockx = fm->blockx, blocky = fm->blocky, xhalf = blockx / 2, yhalf = blocky / 2;
+    const int temp1 = (start / blocky) * xblocks4, temp2 = ((start + yhalf) / blocky) * xblocks4;
+    uint16_t *cols = (uint16_t *)fm->tbuffer;
+    int *c_array = fm->c_array;
+
+    if (start >= end)
+        return;
+    memset(cols, 0, w * sizeof(*cols));
+    for (int y = start; y < end; y++)
+        ouro_fmcols(mask + (y - 1) * linesize, w, mask + y * linesize, w, mask + (y + 1) * linesize, w, cols, w);
+    for (int x = 0; x < w; x += xhalf) {
+        const int box1 = (x / blockx) * 4, box2 = ((x + xhalf) / blockx) * 4, n = FFMIN(xhalf, w - x);
+        int sum = 0;
+        for (int v = 0; v < n; v++)
+            sum += cols[x + v];
+        c_array[temp1 + box1    ] += sum;
+        c_array[temp1 + box2 + 1] += sum;
+        c_array[temp2 + box1 + 2] += sum;
+        c_array[temp2 + box2 + 3] += sum;
+    }
+}
+
+/* Each row says once what it means to its neighbours; five of those give a row of the map. */
+static int ouro_diff_map(FieldMatchContext *fm, const uint8_t *prvp, ptrdiff_t prv_linesize, const uint8_t *nxtp, ptrdiff_t nxt_linesize,
+                         uint8_t *dstp, ptrdiff_t dst_linesize, int h, int w, int plane)
+{
+    const int pitch = fm->tpitchy;
+    uint8_t *diff = fm->tbuffer, *none = diff + 2 * pitch, *near = none + pitch;
+
+    if (h & 1 || h < 8 || w < 3 || w > pitch || w > (plane ? fm->tpitchuv : fm->tpitchy) || pitch < 16)
+        return 0;
+    memset(diff, 0, 3 * pitch);
+    for (int r = 0; r < h / 2; r++) {
+        ouro_fmabs(prvp + (r - 1) * prv_linesize, w, nxtp + (r - 1) * nxt_linesize, w, diff + 4, w);
+        ouro_fmnear(diff + 4, w, diff, w + 8, near + r % 5 * pitch, w);
+        /* two rows later all is known; the last row has nothing below it */
+        for (int k = r - 2; k <= r - 1; k++) {
+            uint8_t *dst = dstp + (k - 1) * dst_linesize;
+#define ROW(i) (near + ((i) + 5) % 5 * pitch)
+            if (k < 1 || (k == r - 1) != (k == h / 2 - 2))
+                continue;
+            ouro_fmmap(ROW(k), w, ROW(k - 1), w, ROW(k + 1), w, k == 1 ? none : ROW(k - 2), w, k == h / 2 - 2 ? none : ROW(k + 2), w, dst, w);
+#undef ROW
+            dst[0] = dst[w - 1] = 0;
+        }
+    }
+    return 1;
+}
+#endif
+
 static int calc_combed_score(const FieldMatchContext *fm, const AVFrame *src)
 {
     int x, y, plane, max_v = 0;
@@ -213,6 +302,12 @@ static int calc_combed_score(const FieldMatchContext *fm, const AVFrame *src)
             fill_buf(cmkp, width, height, cmk_linesize, 0xff);
             continue;
         }
+#ifdef OURO_LOOPS
+        if (width > 0 && height >= 4) {
+            ouro_comb_mask(fm, srcp, src_linesize, cmkp, cmk_linesize, width, height);
+            continue;
+        }
+#endif
         fill_buf(cmkp, width, height, cmk_linesize, 0);
 
         /* [1 -3 4 -3 1] vertical filter */
@@ -345,6 +440,15 @@ static int calc_combed_score(const FieldMatchContext *fm, const AVFrame *src)
     }                                                                       \
 } while (0)
 
+#ifdef OURO_LOOPS
+        if (width >= 16 && height >= 8 && heighta >= yhalf) {
+            const uint8_t *mask = fm->cmask_data[0];
+            ouro_comb_rows(fm, mask, cmk_linesize, width, 1, yhalf, xblocks4);
+            for (y = yhalf; y < heighta; y += yhalf)
+                ouro_comb_rows(fm, mask, cmk_linesize, width, y, y + yhalf, xblocks4);
+            ouro_comb_rows(fm, mask, cmk_linesize, width, heighta, height - 1, xblocks4);
+        } else {
+#endif
         VERTICAL_HALF(1, yhalf);
 
         for (y = yhalf; y < heighta; y += yhalf) {
@@ -384,6 +488,9 @@ static int calc_combed_score(const FieldMatchContext *fm, const AVFrame *src)
         }
 
         VERTICAL_HALF(heighta, height - 1);
+#ifdef OURO_LOOPS
+        }
+#endif
 
         for (x = 0; x < arraysize; x++)
             if (c_array[x] > max_v)
@@ -424,6 +531,10 @@ static void build_diff_map(FieldMatchContext *fm,
     int tpitch = plane ? fm->tpitchuv : fm->tpitchy;
     const uint8_t *dp = fm->tbuffer + tpitch;
 
+#ifdef OURO_LOOPS
+    if (ouro_diff_map(fm, prvp, prv_linesize, nxtp, nxt_linesize, dstp, dst_linesize, height, width, plane))
+        return;
+#endif
     build_abs_diff_mask(prvp, prv_linesize, nxtp, nxt_linesize,
                         fm->tbuffer, tpitch, width, height>>1);
 
@@ -491,6 +602,9 @@ static int compare_fields(FieldMatchContext *fm, int match1, int match2, int fie
     int plane, ret;
     uint64_t accumPc = 0, accumPm = 0, accumPml = 0;
     uint64_t accumNc = 0, accumNm = 0, accumNml = 0;
+#ifdef OURO_LOOPS
+    int64_t sums[6] = { 0 };
+#endif
     int norm1, norm2, mtn1, mtn2;
     float c1, c2, mr;
     const AVFrame *src = fm->src;
@@ -546,6 +660,14 @@ static int compare_fields(FieldMatchContext *fm, int match1, int match2, int fie
 
         for (y = 2; y < height - 2; y += 2) {
             if (y0a == y1a || y < y0a || y > y1a) {
+#ifdef OURO_LOOPS
+                if (stopx > startx) {
+                    const int n = stopx - startx;
+#define ROW(p) (p) + startx, n
+                    ouro_fmsums(ROW(srcf), ROW(srcpf), ROW(srcnf), ROW(prvpf), ROW(prvnf), ROW(nxtpf), ROW(nxtnf), ROW(mapp), ROW(mapp + map_linesize), sums, 6);
+#undef ROW
+                } else
+#endif
                 for (x = startx; x < stopx; x++) {
                     if (mapp[x] > 0 || mapp[x + map_linesize] > 0) {
                         temp1 = srcpf[x] + (srcf[x] << 2) + srcnf[x]; // [1 4 1]
@@ -583,6 +705,10 @@ static int compare_fields(FieldMatchContext *fm, int match1, int match2, int fie
         }
     }
 
+#ifdef OURO_LOOPS
+    accumPc += sums[0]; accumPm += sums[1]; accumPml += sums[2];
+    accumNc += sums[3]; accumNm += sums[4]; accumNml += sums[5];
+#endif
     if (accumPm < 500 && accumNm < 500 && (accumPml >= 500 || accumNml >= 500) &&
         FFMAX(accumPml,accumNml) > 3*FFMIN(accumPml,accumNml)) {
         accumPm = accumPml;

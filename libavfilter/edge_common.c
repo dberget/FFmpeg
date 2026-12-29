@@ -19,6 +19,11 @@
 #define OURO_X86 1 /* its loops are there for x86-64, too */
 #include "libavfilter/ouro/ouro.h"
 
+#ifdef OURO_LOOPS
+#include "ouro/ouro_edblur.h"
+#include "ouro/ouro_edsobel.h"
+#endif
+
 #include "edge_common.h"
 
 // Internal helper for ff_sobel()

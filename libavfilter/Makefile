@@ -31,7 +31,32 @@ OBJS-$(HAVE_LIBC_MSVCRT)                     += file_open.o
 OBJS-$(HAVE_THREADS)                         += pthread.o
 
 # loops in Ouro, see ouro/README.md
-OBJS-$(ARCH_AARCH64) += ouro/ouro_tmodd.o \
+OBJS-$(ARCH_AARCH64) += ouro/ouro_bltab.o \
+    ouro/ouro_hvhold8.o \
+    ouro/ouro_hvhard8.o \
+    ouro/ouro_hvkey8.o \
+    ouro/ouro_chhard16.o \
+    ouro/ouro_chhard8.o \
+    ouro/ouro_cksoft16.o \
+    ouro/ouro_ckhard16.o \
+    ouro/ouro_ckdist16.o \
+    ouro/ouro_cksoft8.o \
+    ouro/ouro_ckhard8.o \
+    ouro/ouro_ckdist8.o \
+    ouro/ouro_edsobel.o \
+    ouro/ouro_edblur.o \
+    ouro/ouro_fmsums.o \
+    ouro/ouro_fmmap.o \
+    ouro/ouro_fmnear.o \
+    ouro/ouro_fmabs.o \
+    ouro/ouro_fmcols.o \
+    ouro/ouro_fmcomb.o \
+    ouro/ouro_scend.o \
+    ouro/ouro_scadd.o \
+    ouro/ouro_scscale.o \
+    ouro/ouro_coltemp16.o \
+    ouro/ouro_coltemp8.o \
+    ouro/ouro_tmodd.o \
     ouro/ouro_tmclip.o \
     ouro/ouro_tmmobius.o \
     ouro/ouro_tmhable.o \
@@ -183,7 +208,6 @@ OBJS-$(ARCH_AARCH64) += ouro/ouro_tmodd.o \
     ouro/pureamplify.o \
     ouro/pureavgblur.o \
     ouro/purelumakey.o \
-    ouro/purechromahold.o \
     ouro/purekerndeint.o \
     ouro/purebitplanenoise.o \
     ouro/puresimplelow.o \
@@ -202,6 +226,31 @@ OBJS-$(ARCH_AARCH64) += ouro/ouro_tmodd.o \
     ouro/ouros_lut_planar_8bits.o \
     ouro/ouros_negate8.o
 OBJS-$(ARCH_X86_64) += ouro/x86/pick.o \
+    ouro/x86/ouro_bltab_avx2.o ouro/x86/ouro_bltab_any.o \
+    ouro/x86/ouro_hvhold8_avx2.o ouro/x86/ouro_hvhold8_any.o \
+    ouro/x86/ouro_hvhard8_avx2.o ouro/x86/ouro_hvhard8_any.o \
+    ouro/x86/ouro_hvkey8_avx2.o ouro/x86/ouro_hvkey8_any.o \
+    ouro/x86/ouro_chhard16_avx2.o ouro/x86/ouro_chhard16_any.o \
+    ouro/x86/ouro_chhard8_avx2.o ouro/x86/ouro_chhard8_any.o \
+    ouro/x86/ouro_cksoft16_avx2.o ouro/x86/ouro_cksoft16_any.o \
+    ouro/x86/ouro_ckhard16_avx2.o ouro/x86/ouro_ckhard16_any.o \
+    ouro/x86/ouro_ckdist16_avx2.o ouro/x86/ouro_ckdist16_any.o \
+    ouro/x86/ouro_cksoft8_avx2.o ouro/x86/ouro_cksoft8_any.o \
+    ouro/x86/ouro_ckhard8_avx2.o ouro/x86/ouro_ckhard8_any.o \
+    ouro/x86/ouro_ckdist8_avx2.o ouro/x86/ouro_ckdist8_any.o \
+    ouro/x86/ouro_edsobel_avx2.o ouro/x86/ouro_edsobel_any.o \
+    ouro/x86/ouro_edblur_avx2.o ouro/x86/ouro_edblur_any.o \
+    ouro/x86/ouro_fmsums_avx2.o ouro/x86/ouro_fmsums_any.o \
+    ouro/x86/ouro_fmmap_avx2.o ouro/x86/ouro_fmmap_any.o \
+    ouro/x86/ouro_fmnear_avx2.o ouro/x86/ouro_fmnear_any.o \
+    ouro/x86/ouro_fmabs_avx2.o ouro/x86/ouro_fmabs_any.o \
+    ouro/x86/ouro_fmcols_avx2.o ouro/x86/ouro_fmcols_any.o \
+    ouro/x86/ouro_fmcomb_avx2.o ouro/x86/ouro_fmcomb_any.o \
+    ouro/x86/ouro_scend_avx2.o ouro/x86/ouro_scend_any.o \
+    ouro/x86/ouro_scadd_avx2.o ouro/x86/ouro_scadd_any.o \
+    ouro/x86/ouro_scscale_avx2.o ouro/x86/ouro_scscale_any.o \
+    ouro/x86/ouro_coltemp16_avx2.o ouro/x86/ouro_coltemp16_any.o \
+    ouro/x86/ouro_coltemp8_avx2.o ouro/x86/ouro_coltemp8_any.o \
     ouro/x86/ouro_tmodd_avx2.o ouro/x86/ouro_tmodd_any.o \
     ouro/x86/ouro_tmclip_avx2.o ouro/x86/ouro_tmclip_any.o \
     ouro/x86/ouro_tmmobius_avx2.o ouro/x86/ouro_tmmobius_any.o \

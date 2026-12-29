@@ -1,3 +1,8 @@
+#define OURO_X86 1
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include "ouro/ouro_bltab.h"
+#endif
 /*
  * Copyright (c) 2013 Paul B Mahol
  *
@@ -43,6 +48,9 @@ typedef struct BlendContext {
     /* enum BlendMode */
     int all_mode;
     double all_opacity;
+#ifdef OURO_LOOPS
+    uint8_t *ouro_table[4];
+#endif
 
     int depth;
     FilterParams params[4];
@@ -289,6 +297,9 @@ static av_cold void uninit(AVFilterContext *ctx)
     av_frame_free(&s->prev_frame);
 
     for (i = 0; i < FF_ARRAY_ELEMS(s->params); i++) {
+#ifdef OURO_LOOPS
+        av_freep(&s->ouro_table[i]);
+#endif
         if (s->params[i].e) {
             for (int j = 0; j < s->nb_threads; j++)
                 av_expr_free(s->params[i].e[j]);
@@ -297,6 +308,51 @@ static av_cold void uninit(AVFilterContext *ctx)
     }
 
 }
+
+#ifdef OURO_LOOPS
+static void blend_ouro_table(const uint8_t *top, ptrdiff_t top_linesize, const uint8_t *bottom, ptrdiff_t bottom_linesize,
+                             uint8_t *dst, ptrdiff_t dst_linesize, ptrdiff_t width, ptrdiff_t height,
+                             FilterParams *param, SliceParams *sliceparam)
+{
+    for (int y = 0; y < height && width > 0; y++)
+        ouro_bltab(top + y * top_linesize, width, bottom + y * bottom_linesize, width, param->ouro_table, 65536, dst + y * dst_linesize, width);
+}
+
+/* The modes that take longer than a look into a table: FFmpeg's own function fills it, from a picture of all pairs. */
+static void ouro_use_table(BlendContext *s, int plane)
+{
+    FilterParams *param = &s->params[plane];
+    uint8_t *t = s->ouro_table[plane], all[256];
+
+    if (s->depth != 8 || param->opacity == 0)
+        return;
+    switch (param->mode) {
+#if ARCH_X86_64
+    case BLEND_GEOMETRIC: case BLEND_BURN: case BLEND_REFLECT: case BLEND_DODGE: case BLEND_OVERLAY: case BLEND_GLOW:
+    case BLEND_HARDLIGHT: case BLEND_HEAT: case BLEND_FREEZE:
+#endif
+    case BLEND_INTERPOLATE: case BLEND_SOFTDIFFERENCE: case BLEND_HARDOVERLAY: case BLEND_VIVIDLIGHT: case BLEND_SOFTLIGHT: case BLEND_HARMONIC:
+        break;
+    default:
+        return;
+    }
+    if (!t && !(t = s->ouro_table[plane] = av_malloc(65536)))
+        return;
+    if (plane && s->ouro_table[plane - 1] && param[-1].ouro_table && param[-1].mode == param->mode && param[-1].opacity == param->opacity) {
+        memcpy(t, param[-1].ouro_table, 65536);
+    } else {
+        for (int i = 0; i < 256; i++)
+            all[i] = i;
+        for (int i = 0; i < 256; i++) {
+            uint8_t top[256];
+            memset(top, i, sizeof(top));
+            param->blend(top, 256, all, 256, t + 256 * i, 256, 256, 1, param, NULL);
+        }
+    }
+    param->ouro_table = t;
+    param->blend = blend_ouro_table;
+}
+#endif
 
 static int config_params(AVFilterContext *ctx)
 {
@@ -312,6 +368,11 @@ static int config_params(AVFilterContext *ctx)
             param->opacity = s->all_opacity;
 
         ff_blend_init(param, s->depth);
+#ifdef OURO_LOOPS
+        param->ouro_table = NULL;
+        if (!s->all_expr && !param->expr_str)
+            ouro_use_table(s, plane);
+#endif
 
         if (s->all_expr && !param->expr_str) {
             param->expr_str = av_strdup(s->all_expr);

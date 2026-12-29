@@ -85,6 +85,9 @@ typedef struct FilterParams {
                   uint8_t *dst, ptrdiff_t dst_linesize,
                   ptrdiff_t width, ptrdiff_t height,
                   struct FilterParams *param, SliceParams *sliceparam);
+#ifdef OURO_LOOPS
+    const uint8_t *ouro_table;  ///< what comes of every pair of bytes
+#endif
 } FilterParams;
 
 void ff_blend_init_x86(FilterParams *param, int depth);

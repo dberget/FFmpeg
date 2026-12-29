@@ -53,6 +53,12 @@ void fn(sobel)(int w, int h,
         dst  += dst_linesize;
         dir  += dir_linesize;
         srcp += src_linesize;
+#if defined(OURO_LOOPS) && DEPTH == 8
+        if (src_stride == 1 && w > 2) {
+            ouro_edsobel(src, w - 2, srcp - src_linesize, w, srcp, w, srcp + src_linesize, w, dst + 1, w - 2, (uint8_t *)dir + 1, w - 2);
+            continue;
+        }
+#endif
         for (int i = 1; i < w - 1; i++) {
             const int gx =
                 -1*srcp[-src_linesize + (i-1)*src_stride] + 1*srcp[-src_linesize + (i+1)*src_stride]
@@ -91,6 +97,12 @@ void fn(gaussian_blur)(int w, int h,
         int i;
         for (i = 0; i < FFMIN(w, 2); i++)
             dstp[i] = srcp[i*src_stride];
+#if defined(OURO_LOOPS) && DEPTH == 8
+        if (src_stride == 1 && w > 4) {
+            ouro_edblur(src, w - 4, srcp - 2 * src_linesize, w, srcp - src_linesize, w, srcp, w, srcp + src_linesize, w, srcp + 2 * src_linesize, w, dstp + 2, w - 4);
+            i = w - 2;
+        }
+#endif
         for (; i < w - 2; i++) {
             /* Gaussian mask of size 5x5 with sigma = 1.4 */
             dstp[i] = ((srcp[-2*src_linesize + (i-2)*src_stride] + srcp[2*src_linesize + (i-2)*src_stride]) * 2

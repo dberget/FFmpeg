@@ -1,3 +1,11 @@
+#define OURO_X86 1
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include "libavutil/mem.h"
+#include "ouro/ouro_hvhard8.h"
+#include "ouro/ouro_hvhold8.h"
+#include "ouro/ouro_hvkey8.h"
+#endif
 /*
  * Copyright (c) 2021 Paul B Mahol
  *
@@ -45,6 +53,10 @@ typedef struct HSVKeyContext {
 
     int (*do_slice)(AVFilterContext *ctx, void *arg,
                     int jobnr, int nb_jobs);
+#ifdef OURO_LOOPS
+    float *ouro_table;   ///< for each u and v of 8 bits: the saturation, then the cosine of what is between the two hues
+    float ouro_hue, ouro_sat;
+#endif
 } HSVKeyContext;
 
 #define SQR(x) ((x)*(x))
@@ -84,6 +96,98 @@ static int do_hsvkey_pixel(HSVKeyContext *s, int y, int u, int v,
     return 0;
 }
 
+#ifdef OURO_LOOPS
+static void ouro_prepare(HSVKeyContext *s)
+{
+    const float half = s->half;
+
+    if (s->depth != 8 || s->ouro_table && s->ouro_hue == s->hue && s->ouro_sat == s->sat)
+        return;
+    if (!s->ouro_table && !(s->ouro_table = av_malloc_array(2 * 65536, sizeof(*s->ouro_table))))
+        return;
+    s->ouro_hue = s->hue;
+    s->ouro_sat = s->sat;
+    for (int u = 0; u < 256; u++) {
+        for (int v = 0; v < 256; v++) {
+            const float uf = u - half;
+            const float vf = v - half;
+            const float hue = s->hue < 0.f ? -s->hue : atan2f(uf, vf) + M_PI;
+            s->ouro_table[u << 8 | v] = s->sat < 0.f ? -s->sat : sqrtf((uf * uf + vf * vf) / (half * half * 2.f));
+            s->ouro_table[65536 + (u << 8 | v)] = cosf(fabsf(s->hue) - hue);
+        }
+    }
+}
+
+/* alpha of w places: y of each, and the two values out of the table */
+static void ouro_key(const HSVKeyContext *s, const uint8_t *y, const float *sat, const float *cosine, uint8_t *dst, int w)
+{
+    const float k[6] = { s->val < 0.f ? 0.f : s->scale, s->val < 0.f ? -s->val : 0.f, fabsf(s->sat), fabsf(s->val), s->similarity, s->blend };
+
+    if (s->blend > FLT_MIN)
+        ouro_hvkey8(y, w, (const uint32_t *)sat, w, (const uint32_t *)cosine, w, (const uint32_t *)k, 6, dst, w);
+    else
+        ouro_hvhard8(y, w, (const uint32_t *)sat, w, (const uint32_t *)cosine, w, (const uint32_t *)k, 6, dst, w);
+}
+
+static int ouro_key_slice(const HSVKeyContext *s, AVFrame *frame, int start, int end)
+{
+    const int w = frame->width, hsub = s->hsub_log2, vsub = s->vsub_log2;
+    float *row = s->ouro_table && w > 0 ? av_malloc_array(w, 2 * sizeof(*row)) : NULL;
+
+    if (!row)
+        return 0;
+    for (int y = start; y < end; y++) {
+        if (y == start || !(y & ((1 << vsub) - 1))) {
+            const uint8_t *u = frame->data[1] + frame->linesize[1] * (y >> vsub), *v = frame->data[2] + frame->linesize[2] * (y >> vsub);
+            for (int x = 0; x < w; ) {
+                const int at = u[x >> hsub] << 8 | v[x >> hsub];
+                const float a = s->ouro_table[at], b = s->ouro_table[65536 + at];
+                for (int n = FFMIN(1 << hsub, w - x); n > 0; n--, x++) {
+                    row[x]     = a;
+                    row[w + x] = b;
+                }
+            }
+        }
+        ouro_key(s, frame->data[0] + frame->linesize[0] * y, row, row + w, frame->data[3] + frame->linesize[3] * y, w);
+    }
+    av_free(row);
+    return 1;
+}
+
+static int ouro_hold_slice(const HSVKeyContext *s, AVFrame *frame, int start, int end, int w)
+{
+    float *row = s->ouro_table && w > 0 ? av_malloc_array(w, 2 * sizeof(*row) + 2) : NULL;
+    uint8_t *bright = (uint8_t *)(row + 2 * w), *alpha = bright + w;
+
+    if (!row)
+        return 0;
+    for (int y = start; y < end; y++) {
+        const uint8_t *from = frame->data[0] + frame->linesize[0] * (y << s->vsub_log2);
+        uint8_t *u = frame->data[1] + frame->linesize[1] * y, *v = frame->data[2] + frame->linesize[2] * y;
+        for (int x = 0; x < w; x++) {
+            const int at = u[x] << 8 | v[x];
+            row[x]     = s->ouro_table[at];
+            row[w + x] = s->ouro_table[65536 + at];
+            bright[x]  = from[x << s->hsub_log2];
+        }
+        ouro_key(s, bright, row, row + w, alpha, w);
+        ouro_hvhold8(u, w, alpha, w, (const uint32_t *)&s->scale, 1);
+        ouro_hvhold8(v, w, alpha, w, (const uint32_t *)&s->scale, 1);
+    }
+    av_free(row);
+    return 1;
+}
+#endif
+
+#ifdef OURO_LOOPS
+static av_cold void ouro_uninit(AVFilterContext *ctx)
+{
+    HSVKeyContext *s = ctx->priv;
+
+    av_freep(&s->ouro_table);
+}
+#endif
+
 static int do_hsvkey_slice(AVFilterContext *avctx, void *arg, int jobnr, int nb_jobs)
 {
     HSVKeyContext *s = avctx->priv;
@@ -96,6 +200,10 @@ static int do_hsvkey_slice(AVFilterContext *avctx, void *arg, int jobnr, int nb_
     const float sat = s->sat;
     const float val = s->val;
 
+#ifdef OURO_LOOPS
+    if (ouro_key_slice(s, frame, slice_start, slice_end))
+        return 0;
+#endif
     for (int y = slice_start; y < slice_end; y++) {
         for (int x = 0; x < frame->width; x++) {
             int Y = frame->data[0][frame->linesize[0] * y + x];
@@ -150,6 +258,10 @@ static int do_hsvhold_slice(AVFilterContext *avctx, void *arg, int jobnr, int nb
     const float sat = s->sat;
     const float val = s->val;
 
+#ifdef OURO_LOOPS
+    if (ouro_hold_slice(s, frame, slice_start, slice_end, width))
+        return 0;
+#endif
     for (int y = slice_start; y < slice_end; ++y) {
         for (int x = 0; x < width; ++x) {
             uint8_t *dstu = frame->data[1] + frame->linesize[1] * y;
@@ -215,6 +327,9 @@ static int filter_frame(AVFilterLink *link, AVFrame *frame)
     int res;
 
     s->hue = FFSIGN(s->hue_opt) *M_PI * fmodf(526.f - fabsf(s->hue_opt), 360.f) / 180.f;
+#ifdef OURO_LOOPS
+    ouro_prepare(s);
+#endif
     if (res = ff_filter_execute(avctx, s->do_slice, frame, NULL,
                                 FFMIN(frame->height, ff_filter_get_nb_threads(avctx))))
         return res;
@@ -303,6 +418,9 @@ const FFFilter ff_vf_hsvkey = {
     .p.priv_class  = &hsvkey_class,
     .p.flags       = AVFILTER_FLAG_SUPPORT_TIMELINE_GENERIC | AVFILTER_FLAG_SLICE_THREADS,
     .priv_size     = sizeof(HSVKeyContext),
+#ifdef OURO_LOOPS
+    .uninit        = ouro_uninit,
+#endif
     FILTER_INPUTS(inputs),
     FILTER_OUTPUTS(outputs),
     FILTER_PIXFMTS_ARRAY(key_pixel_fmts),
@@ -345,6 +463,9 @@ const FFFilter ff_vf_hsvhold = {
     .p.priv_class  = &hsvhold_class,
     .p.flags       = AVFILTER_FLAG_SUPPORT_TIMELINE_GENERIC | AVFILTER_FLAG_SLICE_THREADS,
     .priv_size     = sizeof(HSVKeyContext),
+#ifdef OURO_LOOPS
+    .uninit        = ouro_uninit,
+#endif
     FILTER_INPUTS(inputs),
     FILTER_OUTPUTS(outputs),
     FILTER_PIXFMTS_ARRAY(hold_pixel_fmts),

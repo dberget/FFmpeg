@@ -24,9 +24,15 @@
  * - use integers so it can be made bitexact and a FATE test can be added
  */
 
+#define OURO_X86 1
+#include "libavfilter/ouro/ouro.h"
 #include "libavutil/avassert.h"
 #include "libavutil/file.h"
 #include "libavutil/intreadwrite.h"
+#ifdef OURO_LOOPS
+#include "libavutil/cpu.h"
+#include "libavutil/mem.h"
+#endif
 #include "libavutil/opt.h"
 #include "libavutil/pixdesc.h"
 #include "libavcodec/mathops.h" // for mid_pred(), which is a macro so no link dependency
@@ -424,6 +430,73 @@ DEF_SELECTIVE_COLOR_FUNCS(16)
 
 typedef int (*selective_color_func_type)(AVFilterContext *ctx, void *td, int jobnr, int nb_jobs);
 
+#ifdef OURO_LOOPS
+#include "ouro/ouro_join3.h"
+#include "ouro/ouro_join4.h"
+#include "ouro/ouro_scadd.h"
+#include "ouro/ouro_scend.h"
+#include "ouro/ouro_scscale.h"
+#include "ouro/ouro_split3.h"
+#include "ouro/ouro_split4.h"
+
+/* A row at a time: the channels apart, how much each pixel belongs to a range, what that adds to each channel, and the channels together again. */
+static int selective_color_ouro(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
+{
+    const SelectiveColorContext *s = ctx->priv;
+    const ThreadData *td = arg;
+    const AVFrame *in = td->in;
+    AVFrame *out = td->out;
+    const int n = in->width, start = ff_slice_pos(in->height, jobnr, nb_jobs), end = ff_slice_pos(in->height, jobnr + 1, nb_jobs);
+    const int32_t way = s->correction_method == CORRECTION_METHOD_RELATIVE;
+    uint8_t *room, *c[4], *weight;
+    int16_t *sum;
+
+    if (start >= end)
+        return 0;
+    room = av_malloc_array(n, 11);
+    if (!room)
+        return -1;
+    sum = (int16_t *)room;
+    for (int k = 0; k < 4; k++)
+        c[k] = room + (6 + k) * (size_t)n;
+    weight = room + 10 * (size_t)n;
+    for (int y = start; y < end; y++) {
+        const uint8_t *src = in->data[0] + y * in->linesize[0], *rgb[3] = { c[s->rgba_map[R]], c[s->rgba_map[G]], c[s->rgba_map[B]] };
+        uint8_t *dst = out->data[0] + y * out->linesize[0];
+        if (s->step == 3)
+            ouro_split3(src, 3 * n, c[0], n, c[1], n, c[2], n);
+        else
+            ouro_split4(src, 4 * n, c[0], n, c[1], n, c[2], n, c[3], n);
+        memset(sum, 0, 6 * (size_t)n);
+        for (int i = 0; i < s->nb_process_ranges; i++) {
+            /* whose channel is asked, and whether it has to be the largest, or the smallest one */
+            static const uint8_t which[NB_RANGES][2] = {
+                [RANGE_REDS]    = { R, 0 }, [RANGE_YELLOWS]  = { B, 1 }, [RANGE_GREENS] = { G, 0 },
+                [RANGE_CYANS]   = { R, 1 }, [RANGE_BLUES]    = { B, 0 }, [RANGE_MAGENTAS] = { G, 1 },
+                [RANGE_WHITES]  = { R, 2 }, [RANGE_NEUTRALS] = { R, 3 }, [RANGE_BLACKS] = { R, 4 },
+            };
+            const int id = s->process_ranges[i].range_id;
+            const float *cmyk_adjust = s->cmyk_adjust[id], k = cmyk_adjust[3];
+            const int32_t kind = which[id][1];
+            ouro_scscale(rgb[0], n, rgb[1], n, rgb[2], n, rgb[which[id][0]], n, &kind, 1, weight, n);
+            for (int j = 0; j < 3; j++) {
+                const float adjust = cmyk_adjust[j];
+                float res = (-1.f - adjust) * k - adjust;
+                ouro_scadd(rgb[j], n, weight, n, (const uint32_t *)&res, 1, &way, 1, sum + j * (size_t)n, n);
+            }
+        }
+        for (int j = 0; j < 3; j++)
+            ouro_scend(c[s->rgba_map[j]], n, sum + j * (size_t)n, n);
+        if (s->step == 3)
+            ouro_join3(c[0], n, c[1], n, c[2], n, dst, 3 * n);
+        else
+            ouro_join4(c[0], n, c[1], n, c[2], n, c[3], n, dst, 4 * n);
+    }
+    av_free(room);
+    return 0;
+}
+#endif
+
 static int filter_frame(AVFilterLink *inlink, AVFrame *in)
 {
     AVFilterContext *ctx = inlink->dst;
@@ -457,6 +530,25 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
 
     td.in = in;
     td.out = out;
+#ifdef OURO_LOOPS
+    /* with many ranges the loops for SSE2 are slower than the lines below */
+    if (!s->is_16bit && s->nb_process_ranges > 0 && (!ARCH_X86_64 || av_get_cpu_flags() & AV_CPU_FLAG_AVX2)) {
+        const int jobs = FFMIN(inlink->h, ff_filter_get_nb_threads(ctx));
+        int *ret = av_calloc(jobs, sizeof(*ret)), bad = !ret;
+
+        if (ret)
+            ff_filter_execute(ctx, selective_color_ouro, &td, ret, jobs);
+        for (int i = 0; i < jobs && !bad; i++)
+            bad = ret[i] < 0;
+        av_free(ret);
+        if (bad) {
+            if (!direct)
+                av_frame_free(&out);
+            av_frame_free(&in);
+            return AVERROR(ENOMEM);
+        }
+    } else
+#endif
     ff_filter_execute(ctx, funcs[s->is_16bit][direct][s->correction_method],
                       &td, NULL, FFMIN(inlink->h, ff_filter_get_nb_threads(ctx)));
 
