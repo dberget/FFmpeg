@@ -1,5 +1,5 @@
-#ifndef OURO_ouros_lut_planar_8bits_H
-#define OURO_ouros_lut_planar_8bits_H
+#ifndef AVFILTER_OURO_OUROS_LUT_PLANAR_8BITS_H
+#define AVFILTER_OURO_OUROS_LUT_PLANAR_8BITS_H
 // ouros_lut_planar_8bits.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   src: bytes, n long, only read
 //   key: bytes, 256 long, only read

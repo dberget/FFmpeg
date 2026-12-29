@@ -1,5 +1,5 @@
-#ifndef OURO_ouros_apply_lut_H
-#define OURO_ouros_apply_lut_H
+#ifndef AVFILTER_OURO_OUROS_APPLY_LUT_H
+#define AVFILTER_OURO_OUROS_APPLY_LUT_H
 // ouros_apply_lut.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   src: bytes, n long, only read
 //   key: bytes, 256 long, only read

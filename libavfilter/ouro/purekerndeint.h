@@ -1,5 +1,5 @@
-#ifndef OURO_purekerndeint_H
-#define OURO_purekerndeint_H
+#ifndef AVFILTER_OURO_PUREKERNDEINT_H
+#define AVFILTER_OURO_PUREKERNDEINT_H
 // purekerndeint.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   srcp: bytes, n long, only read
 //   srcpp: bytes, as long as the program looks into it, which nobody asks, only read

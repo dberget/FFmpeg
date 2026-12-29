@@ -1,5 +1,5 @@
-#ifndef OURO_scene_sad_H
-#define OURO_scene_sad_H
+#ifndef AVFILTER_OURO_OURO_SCENE_SAD_H
+#define AVFILTER_OURO_OURO_SCENE_SAD_H
 // scene_sad.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   a: bytes, n long, only read
 //   b: bytes, as long as the program looks into it, which nobody asks, only read

@@ -2,9 +2,10 @@
 
 FFmpeg 9.0.2 with the hot loops of about 50 source files of video filters written again: 45 loops in Ouro, a small language for finding fast programs, the others in C with NEON. Same pictures, less time.
 
-**Only on arm64 Macs.** Everywhere else, and with `--extra-cflags=-DNO_OURO_LOOPS`, FFmpeg's own lines are compiled as they were. No line of FFmpeg was taken out: every change stands between `#ifdef OURO_LOOPS`, which [ouro.h](ouro.h) sets.
+**On arm64 Macs, and 14 of the loops on x86-64 Linux.** Everywhere else, and with `--extra-cflags=-DNO_OURO_LOOPS`, FFmpeg's own lines are compiled as they were. No line of FFmpeg was taken out: every change stands between `#ifdef OURO_LOOPS`, which [ouro.h](ouro.h) sets.
 
-- `NAME.S` is the machine code that Ouro made of a loop, `NAME.h` how it is called and what it counts on.
+- `NAME.S` is the machine code for arm64 that Ouro made of a loop, `NAME.h` how it is called and what it counts on.
+- `x86/` has each loop twice, made by clang out of what Ouro wrote: for AVX2 and for any x86-64. [x86/pick.c](x86/pick.c) asks which the chip can run.
 - The loops take pictures with 8 bits a value. Other depths, and modes that a loop does not know, go through FFmpeg's code.
 
 ## Build
@@ -14,11 +15,14 @@ As ever: `./configure && make`. Nothing else is needed, the machine code lies he
 ## Checked
 
 - 142 settings of the filters on 7 kinds of input, against FFmpeg 9.0.2: the same pictures and messages in all 971 cases that FFmpeg accepts; the other 23 it refuses itself.
-- FFmpeg's own tests, those that need no samples and five for yadif: 2,860 on an arm64 Mac, none failed, with the loops and with `NO_OURO_LOOPS`. On x86-64 Linux with gcc, where none of the loops is compiled: 2,854, none failed.
+- FFmpeg's own tests, those that need no samples and five for yadif: 2,860 on an arm64 Mac, none failed, with the loops and with `NO_OURO_LOOPS`. On x86-64 Linux with gcc: 2,854, none failed, with AVX2 and with `CPUFLAGS=0`, which takes the code for any chip. The 971 comparisons were made there both ways, too.
+- One of these tests, `fate-source`, lists the source files without FFmpeg's text at their top. The files of this folder are on its list now (`tests/ref/fate/source`).
 - The loops in Ouro ran on rows that end right before a closed page, for every length up to 1200: none touches anything outside of what its caller hands it.
-- Not checked: long runs, other Macs than an M3 Pro.
+- Not checked: long runs, other Macs than an M3 Pro, other x86-64 chips than an AMD Ryzen 7 5700X.
 
 ## Times
+
+### arm64 Mac
 
 Whole runs of `ffmpeg -i clip.mpg -vf FILTER -f null -` on ten seconds of 1080i, Apple M3 Pro, medians of 7 or 15 in turns with FFmpeg 9.0.2 built the same way. Reading the clip is in all of them: with no filter a run takes 110 ms, here 108. The computer did other work at the same time, so take them as about right.
 
@@ -80,3 +84,27 @@ Whole runs of `ffmpeg -i clip.mpg -vf FILTER -f null -` on ten seconds of 1080i,
 | lut | 140 ms | 126 ms | 1.1 |
 
 Under 1.1, so no gain worth the name on this clip: chromashift, hue, freezedetect, lagfun, pixscope, scdet, interlace, boxblur.
+
+### x86-64 Linux
+
+144 raw frames of 1280x720, AMD Ryzen 7 5700X in a virtual machine, gcc, 4 threads for filters, medians of 9 in turns. With no filter a run takes 16 ms. `any chip` is both programs with `-cpuflags 0`.
+
+| filter | FFmpeg 9.0.2 | here | times as fast |
+|---|---:|---:|---:|
+| tmedian=radius=3 | 717 ms | 32 ms | 22.3 |
+| tmedian=radius=2 | 391 ms | 29 ms | 13.6 |
+| tmedian | 194 ms | 26 ms | 7.4 |
+| dilation | 107 ms | 27 ms | 4.0 |
+| erosion | 107 ms | 27 ms | 4.0 |
+| inflate | 67 ms | 26 ms | 2.6 |
+| deflate | 68 ms | 27 ms | 2.5 |
+| normalize | 300 ms | 134 ms | 2.3 |
+| bitplanenoise | 76 ms | 35 ms | 2.2 |
+| rgbashift=rh=5:gv=-3 | 57 ms | 31 ms | 1.8 |
+| chromashift=cbh=5:crv=-3 | 27 ms | 21 ms | 1.3 |
+| edgedetect | 940 ms | 750 ms | 1.3 |
+| blurdetect | 1123 ms | 943 ms | 1.2 |
+| lumakey | 37 ms | 34 ms | 1.1 |
+| bitplanenoise=3:1 | 172 ms | 182 ms | 0.9 |
+
+The code for any chip gains as much for tmedian, erosion, dilation, inflate, deflate and bitplanenoise, 1.6 for normalize, 1.4 for rgbashift, and nothing for edgedetect and blurdetect.

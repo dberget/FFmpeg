@@ -1,5 +1,5 @@
-#ifndef OURO_purelenscorrection_H
-#define OURO_purelenscorrection_H
+#ifndef AVFILTER_OURO_PURELENSCORRECTION_H
+#define AVFILTER_OURO_PURELENSCORRECTION_H
 // purelenscorrection.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   src: bytes, n long, only read
 //   dst: bytes, n long

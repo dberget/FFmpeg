@@ -1,5 +1,5 @@
-#ifndef OURO_deflate_H
-#define OURO_deflate_H
+#ifndef AVFILTER_OURO_OURO_DEFLATE_H
+#define AVFILTER_OURO_OURO_DEFLATE_H
 // deflate.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   p: bytes, n long, only read
 //   a: bytes, as long as the program looks into it, which nobody asks, only read

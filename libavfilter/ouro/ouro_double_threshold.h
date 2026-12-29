@@ -1,5 +1,5 @@
-#ifndef OURO_double_threshold_H
-#define OURO_double_threshold_H
+#ifndef AVFILTER_OURO_OURO_DOUBLE_THRESHOLD_H
+#define AVFILTER_OURO_OURO_DOUBLE_THRESHOLD_H
 // double_threshold.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   s: bytes, n long, only read
 //   u: bytes, as long as the program looks into it, which nobody asks, only read

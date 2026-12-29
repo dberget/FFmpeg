@@ -1,5 +1,5 @@
-#ifndef OURO_interlace_lowpass_H
-#define OURO_interlace_lowpass_H
+#ifndef AVFILTER_OURO_OURO_INTERLACE_LOWPASS_H
+#define AVFILTER_OURO_OURO_INTERLACE_LOWPASS_H
 // interlace_lowpass.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   s: bytes, n long, only read
 //   a: bytes, as long as the program looks into it, which nobody asks, only read

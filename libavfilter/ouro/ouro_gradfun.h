@@ -1,5 +1,5 @@
-#ifndef OURO_gradfun_H
-#define OURO_gradfun_H
+#ifndef AVFILTER_OURO_OURO_GRADFUN_H
+#define AVFILTER_OURO_OURO_GRADFUN_H
 // gradfun.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   s: bytes, n long, only read
 //   dc: u16, as long as the program looks into it, which nobody asks, only read

@@ -1,5 +1,5 @@
-#ifndef OURO_ourank3_H
-#define OURO_ourank3_H
+#ifndef AVFILTER_OURO_OURANK3_H
+#define AVFILTER_OURO_OURANK3_H
 // ourank3.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   r0: bytes, n long, only read
 //   r1: bytes, as long as the program looks into it, which nobody asks, only read

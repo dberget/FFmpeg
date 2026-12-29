@@ -1,5 +1,5 @@
-#ifndef OURO_threshold_abs_H
-#define OURO_threshold_abs_H
+#ifndef AVFILTER_OURO_OURO_THRESHOLD_ABS_H
+#define AVFILTER_OURO_OURO_THRESHOLD_ABS_H
 // threshold_abs.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   s: bytes, n long, only read
 //   r: bytes, as long as the program looks into it, which nobody asks, only read

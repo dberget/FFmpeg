@@ -1,5 +1,5 @@
-#ifndef OURO_purergbashift_H
-#define OURO_purergbashift_H
+#ifndef AVFILTER_OURO_PURERGBASHIFT_H
+#define AVFILTER_OURO_PURERGBASHIFT_H
 // purergbashift.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   src: bytes, n long, only read
 //   cfg: i32, 1 long, only read

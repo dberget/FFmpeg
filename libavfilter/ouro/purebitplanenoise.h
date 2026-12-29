@@ -1,5 +1,5 @@
-#ifndef OURO_purebitplanenoise_H
-#define OURO_purebitplanenoise_H
+#ifndef AVFILTER_OURO_PUREBITPLANENOISE_H
+#define AVFILTER_OURO_PUREBITPLANENOISE_H
 // purebitplanenoise.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   mid: bytes, n long, only read
 //   left: bytes, as long as the program looks into it, which nobody asks, only read

@@ -1,5 +1,5 @@
-#ifndef OURO_purelumakey_H
-#define OURO_purelumakey_H
+#ifndef AVFILTER_OURO_PURELUMAKEY_H
+#define AVFILTER_OURO_PURELUMAKEY_H
 // purelumakey.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   luma: bytes, n long, only read
 //   alpha: bytes, as long as the program looks into it, which nobody asks, only read

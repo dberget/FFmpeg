@@ -1,5 +1,5 @@
-#ifndef OURO_purecomplexlow_H
-#define OURO_purecomplexlow_H
+#ifndef AVFILTER_OURO_PURECOMPLEXLOW_H
+#define AVFILTER_OURO_PURECOMPLEXLOW_H
 // purecomplexlow.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   r0: bytes, n long, only read
 //   r1: bytes, as long as the program looks into it, which nobody asks, only read

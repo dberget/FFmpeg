@@ -1,0 +1,161 @@
+/* Written by a program. Which of the two codes of a loop the chip can run. */
+#define OURO_X86 1
+#include "libavfilter/ouro/ouro.h"
+
+#if defined(OURO_LOOPS) && ARCH_X86_64
+#include "libavutil/cpu.h"
+#include "libavfilter/ouro/ourank3.h"
+#include "libavfilter/ouro/ourank5.h"
+#include "libavfilter/ouro/ourank7.h"
+#include "libavfilter/ouro/ouro_deflate.h"
+#include "libavfilter/ouro/ouro_dilation.h"
+#include "libavfilter/ouro/ouro_double_threshold.h"
+#include "libavfilter/ouro/ouro_erosion.h"
+#include "libavfilter/ouro/ouro_inflate.h"
+#include "libavfilter/ouro/ouro_non_maximum.h"
+#include "libavfilter/ouro/ouro_normalize.h"
+#include "libavfilter/ouro/purebitplanenoise.h"
+#include "libavfilter/ouro/purechromashift.h"
+#include "libavfilter/ouro/purelumakey.h"
+#include "libavfilter/ouro/purergbashift.h"
+
+void ourank3_avx2(const uint8_t *r0, int64_t r0_len, const uint8_t *r1, int64_t r1_len, const uint8_t *r2, int64_t r2_len, uint8_t *dst, int64_t dst_len);
+void ourank3_any(const uint8_t *r0, int64_t r0_len, const uint8_t *r1, int64_t r1_len, const uint8_t *r2, int64_t r2_len, uint8_t *dst, int64_t dst_len);
+void ourank3(const uint8_t *r0, int64_t r0_len, const uint8_t *r1, int64_t r1_len, const uint8_t *r2, int64_t r2_len, uint8_t *dst, int64_t dst_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ourank3_avx2(r0, r0_len, r1, r1_len, r2, r2_len, dst, dst_len);
+    else
+        ourank3_any(r0, r0_len, r1, r1_len, r2, r2_len, dst, dst_len);
+}
+
+void ourank5_avx2(const uint8_t *r0, int64_t r0_len, const uint8_t *r1, int64_t r1_len, const uint8_t *r2, int64_t r2_len, const uint8_t *r3, int64_t r3_len, const uint8_t *r4, int64_t r4_len, uint8_t *dst, int64_t dst_len);
+void ourank5_any(const uint8_t *r0, int64_t r0_len, const uint8_t *r1, int64_t r1_len, const uint8_t *r2, int64_t r2_len, const uint8_t *r3, int64_t r3_len, const uint8_t *r4, int64_t r4_len, uint8_t *dst, int64_t dst_len);
+void ourank5(const uint8_t *r0, int64_t r0_len, const uint8_t *r1, int64_t r1_len, const uint8_t *r2, int64_t r2_len, const uint8_t *r3, int64_t r3_len, const uint8_t *r4, int64_t r4_len, uint8_t *dst, int64_t dst_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ourank5_avx2(r0, r0_len, r1, r1_len, r2, r2_len, r3, r3_len, r4, r4_len, dst, dst_len);
+    else
+        ourank5_any(r0, r0_len, r1, r1_len, r2, r2_len, r3, r3_len, r4, r4_len, dst, dst_len);
+}
+
+void ourank7_avx2(const uint8_t *r0, int64_t r0_len, const uint8_t *r1, int64_t r1_len, const uint8_t *r2, int64_t r2_len, const uint8_t *r3, int64_t r3_len, const uint8_t *r4, int64_t r4_len, const uint8_t *r5, int64_t r5_len, const uint8_t *r6, int64_t r6_len, uint8_t *dst, int64_t dst_len);
+void ourank7_any(const uint8_t *r0, int64_t r0_len, const uint8_t *r1, int64_t r1_len, const uint8_t *r2, int64_t r2_len, const uint8_t *r3, int64_t r3_len, const uint8_t *r4, int64_t r4_len, const uint8_t *r5, int64_t r5_len, const uint8_t *r6, int64_t r6_len, uint8_t *dst, int64_t dst_len);
+void ourank7(const uint8_t *r0, int64_t r0_len, const uint8_t *r1, int64_t r1_len, const uint8_t *r2, int64_t r2_len, const uint8_t *r3, int64_t r3_len, const uint8_t *r4, int64_t r4_len, const uint8_t *r5, int64_t r5_len, const uint8_t *r6, int64_t r6_len, uint8_t *dst, int64_t dst_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ourank7_avx2(r0, r0_len, r1, r1_len, r2, r2_len, r3, r3_len, r4, r4_len, r5, r5_len, r6, r6_len, dst, dst_len);
+    else
+        ourank7_any(r0, r0_len, r1, r1_len, r2, r2_len, r3, r3_len, r4, r4_len, r5, r5_len, r6, r6_len, dst, dst_len);
+}
+
+void ouro_deflate_avx2(const uint8_t *p, int64_t p_len, const uint8_t *a, int64_t a_len, const uint8_t *b, int64_t b_len, const uint8_t *c, int64_t c_len, const uint8_t *d, int64_t d_len, const uint8_t *e, int64_t e_len, const uint8_t *f, int64_t f_len, const uint8_t *g, int64_t g_len, const uint8_t *h, int64_t h_len, const int32_t *thr, int64_t thr_len, uint8_t *out, int64_t out_len);
+void ouro_deflate_any(const uint8_t *p, int64_t p_len, const uint8_t *a, int64_t a_len, const uint8_t *b, int64_t b_len, const uint8_t *c, int64_t c_len, const uint8_t *d, int64_t d_len, const uint8_t *e, int64_t e_len, const uint8_t *f, int64_t f_len, const uint8_t *g, int64_t g_len, const uint8_t *h, int64_t h_len, const int32_t *thr, int64_t thr_len, uint8_t *out, int64_t out_len);
+void ouro_deflate(const uint8_t *p, int64_t p_len, const uint8_t *a, int64_t a_len, const uint8_t *b, int64_t b_len, const uint8_t *c, int64_t c_len, const uint8_t *d, int64_t d_len, const uint8_t *e, int64_t e_len, const uint8_t *f, int64_t f_len, const uint8_t *g, int64_t g_len, const uint8_t *h, int64_t h_len, const int32_t *thr, int64_t thr_len, uint8_t *out, int64_t out_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_deflate_avx2(p, p_len, a, a_len, b, b_len, c, c_len, d, d_len, e, e_len, f, f_len, g, g_len, h, h_len, thr, thr_len, out, out_len);
+    else
+        ouro_deflate_any(p, p_len, a, a_len, b, b_len, c, c_len, d, d_len, e, e_len, f, f_len, g, g_len, h, h_len, thr, thr_len, out, out_len);
+}
+
+void ouro_dilation_avx2(const uint8_t *p, int64_t p_len, const uint8_t *c0, int64_t c0_len, const uint8_t *c1, int64_t c1_len, const uint8_t *c2, int64_t c2_len, const uint8_t *c3, int64_t c3_len, const uint8_t *c4, int64_t c4_len, const uint8_t *c5, int64_t c5_len, const uint8_t *c6, int64_t c6_len, const uint8_t *c7, int64_t c7_len, const int32_t *thr, int64_t thr_len, uint8_t *dst, int64_t dst_len);
+void ouro_dilation_any(const uint8_t *p, int64_t p_len, const uint8_t *c0, int64_t c0_len, const uint8_t *c1, int64_t c1_len, const uint8_t *c2, int64_t c2_len, const uint8_t *c3, int64_t c3_len, const uint8_t *c4, int64_t c4_len, const uint8_t *c5, int64_t c5_len, const uint8_t *c6, int64_t c6_len, const uint8_t *c7, int64_t c7_len, const int32_t *thr, int64_t thr_len, uint8_t *dst, int64_t dst_len);
+void ouro_dilation(const uint8_t *p, int64_t p_len, const uint8_t *c0, int64_t c0_len, const uint8_t *c1, int64_t c1_len, const uint8_t *c2, int64_t c2_len, const uint8_t *c3, int64_t c3_len, const uint8_t *c4, int64_t c4_len, const uint8_t *c5, int64_t c5_len, const uint8_t *c6, int64_t c6_len, const uint8_t *c7, int64_t c7_len, const int32_t *thr, int64_t thr_len, uint8_t *dst, int64_t dst_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_dilation_avx2(p, p_len, c0, c0_len, c1, c1_len, c2, c2_len, c3, c3_len, c4, c4_len, c5, c5_len, c6, c6_len, c7, c7_len, thr, thr_len, dst, dst_len);
+    else
+        ouro_dilation_any(p, p_len, c0, c0_len, c1, c1_len, c2, c2_len, c3, c3_len, c4, c4_len, c5, c5_len, c6, c6_len, c7, c7_len, thr, thr_len, dst, dst_len);
+}
+
+void ouro_double_threshold_avx2(const uint8_t *s, int64_t s_len, const uint8_t *u, int64_t u_len, const uint8_t *d, int64_t d_len, const uint8_t *lh, int64_t lh_len, uint8_t *out, int64_t out_len);
+void ouro_double_threshold_any(const uint8_t *s, int64_t s_len, const uint8_t *u, int64_t u_len, const uint8_t *d, int64_t d_len, const uint8_t *lh, int64_t lh_len, uint8_t *out, int64_t out_len);
+void ouro_double_threshold(const uint8_t *s, int64_t s_len, const uint8_t *u, int64_t u_len, const uint8_t *d, int64_t d_len, const uint8_t *lh, int64_t lh_len, uint8_t *out, int64_t out_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_double_threshold_avx2(s, s_len, u, u_len, d, d_len, lh, lh_len, out, out_len);
+    else
+        ouro_double_threshold_any(s, s_len, u, u_len, d, d_len, lh, lh_len, out, out_len);
+}
+
+void ouro_erosion_avx2(const uint8_t *p, int64_t p_len, const uint8_t *c0, int64_t c0_len, const uint8_t *c1, int64_t c1_len, const uint8_t *c2, int64_t c2_len, const uint8_t *c3, int64_t c3_len, const uint8_t *c4, int64_t c4_len, const uint8_t *c5, int64_t c5_len, const uint8_t *c6, int64_t c6_len, const uint8_t *c7, int64_t c7_len, const int32_t *thr, int64_t thr_len, uint8_t *dst, int64_t dst_len);
+void ouro_erosion_any(const uint8_t *p, int64_t p_len, const uint8_t *c0, int64_t c0_len, const uint8_t *c1, int64_t c1_len, const uint8_t *c2, int64_t c2_len, const uint8_t *c3, int64_t c3_len, const uint8_t *c4, int64_t c4_len, const uint8_t *c5, int64_t c5_len, const uint8_t *c6, int64_t c6_len, const uint8_t *c7, int64_t c7_len, const int32_t *thr, int64_t thr_len, uint8_t *dst, int64_t dst_len);
+void ouro_erosion(const uint8_t *p, int64_t p_len, const uint8_t *c0, int64_t c0_len, const uint8_t *c1, int64_t c1_len, const uint8_t *c2, int64_t c2_len, const uint8_t *c3, int64_t c3_len, const uint8_t *c4, int64_t c4_len, const uint8_t *c5, int64_t c5_len, const uint8_t *c6, int64_t c6_len, const uint8_t *c7, int64_t c7_len, const int32_t *thr, int64_t thr_len, uint8_t *dst, int64_t dst_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_erosion_avx2(p, p_len, c0, c0_len, c1, c1_len, c2, c2_len, c3, c3_len, c4, c4_len, c5, c5_len, c6, c6_len, c7, c7_len, thr, thr_len, dst, dst_len);
+    else
+        ouro_erosion_any(p, p_len, c0, c0_len, c1, c1_len, c2, c2_len, c3, c3_len, c4, c4_len, c5, c5_len, c6, c6_len, c7, c7_len, thr, thr_len, dst, dst_len);
+}
+
+void ouro_inflate_avx2(const uint8_t *p, int64_t p_len, const uint8_t *a, int64_t a_len, const uint8_t *b, int64_t b_len, const uint8_t *c, int64_t c_len, const uint8_t *d, int64_t d_len, const uint8_t *e, int64_t e_len, const uint8_t *f, int64_t f_len, const uint8_t *g, int64_t g_len, const uint8_t *h, int64_t h_len, const int32_t *thr, int64_t thr_len, uint8_t *out, int64_t out_len);
+void ouro_inflate_any(const uint8_t *p, int64_t p_len, const uint8_t *a, int64_t a_len, const uint8_t *b, int64_t b_len, const uint8_t *c, int64_t c_len, const uint8_t *d, int64_t d_len, const uint8_t *e, int64_t e_len, const uint8_t *f, int64_t f_len, const uint8_t *g, int64_t g_len, const uint8_t *h, int64_t h_len, const int32_t *thr, int64_t thr_len, uint8_t *out, int64_t out_len);
+void ouro_inflate(const uint8_t *p, int64_t p_len, const uint8_t *a, int64_t a_len, const uint8_t *b, int64_t b_len, const uint8_t *c, int64_t c_len, const uint8_t *d, int64_t d_len, const uint8_t *e, int64_t e_len, const uint8_t *f, int64_t f_len, const uint8_t *g, int64_t g_len, const uint8_t *h, int64_t h_len, const int32_t *thr, int64_t thr_len, uint8_t *out, int64_t out_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_inflate_avx2(p, p_len, a, a_len, b, b_len, c, c_len, d, d_len, e, e_len, f, f_len, g, g_len, h, h_len, thr, thr_len, out, out_len);
+    else
+        ouro_inflate_any(p, p_len, a, a_len, b, b_len, c, c_len, d, d_len, e, e_len, f, f_len, g, g_len, h, h_len, thr, thr_len, out, out_len);
+}
+
+void ouro_non_maximum_avx2(const uint8_t *dir, int64_t dir_len, const uint16_t *s, int64_t s_len, const uint16_t *u, int64_t u_len, const uint16_t *d, int64_t d_len, uint8_t *out, int64_t out_len);
+void ouro_non_maximum_any(const uint8_t *dir, int64_t dir_len, const uint16_t *s, int64_t s_len, const uint16_t *u, int64_t u_len, const uint16_t *d, int64_t d_len, uint8_t *out, int64_t out_len);
+void ouro_non_maximum(const uint8_t *dir, int64_t dir_len, const uint16_t *s, int64_t s_len, const uint16_t *u, int64_t u_len, const uint16_t *d, int64_t d_len, uint8_t *out, int64_t out_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_non_maximum_avx2(dir, dir_len, s, s_len, u, u_len, d, d_len, out, out_len);
+    else
+        ouro_non_maximum_any(dir, dir_len, s, s_len, u, u_len, d, d_len, out, out_len);
+}
+
+void ouro_normalize_avx2(const uint8_t *s, int64_t s_len, uint8_t *lo, int64_t lo_len, uint8_t *hi, int64_t hi_len);
+void ouro_normalize_any(const uint8_t *s, int64_t s_len, uint8_t *lo, int64_t lo_len, uint8_t *hi, int64_t hi_len);
+void ouro_normalize(const uint8_t *s, int64_t s_len, uint8_t *lo, int64_t lo_len, uint8_t *hi, int64_t hi_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        ouro_normalize_avx2(s, s_len, lo, lo_len, hi, hi_len);
+    else
+        ouro_normalize_any(s, s_len, lo, lo_len, hi, hi_len);
+}
+
+void purebitplanenoise_avx2(const uint8_t *mid, int64_t mid_len, const uint8_t *left, int64_t left_len, const uint8_t *right, int64_t right_len, const uint8_t *side, int64_t side_len, const int32_t *cfg, int64_t cfg_len, int64_t *total, int64_t total_len);
+void purebitplanenoise_any(const uint8_t *mid, int64_t mid_len, const uint8_t *left, int64_t left_len, const uint8_t *right, int64_t right_len, const uint8_t *side, int64_t side_len, const int32_t *cfg, int64_t cfg_len, int64_t *total, int64_t total_len);
+void purebitplanenoise(const uint8_t *mid, int64_t mid_len, const uint8_t *left, int64_t left_len, const uint8_t *right, int64_t right_len, const uint8_t *side, int64_t side_len, const int32_t *cfg, int64_t cfg_len, int64_t *total, int64_t total_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        purebitplanenoise_avx2(mid, mid_len, left, left_len, right, right_len, side, side_len, cfg, cfg_len, total, total_len);
+    else
+        purebitplanenoise_any(mid, mid_len, left, left_len, right, right_len, side, side_len, cfg, cfg_len, total, total_len);
+}
+
+void purechromashift_avx2(const uint8_t *src, int64_t src_len, const int32_t *cfg, int64_t cfg_len, uint8_t *dst, int64_t dst_len);
+void purechromashift_any(const uint8_t *src, int64_t src_len, const int32_t *cfg, int64_t cfg_len, uint8_t *dst, int64_t dst_len);
+void purechromashift(const uint8_t *src, int64_t src_len, const int32_t *cfg, int64_t cfg_len, uint8_t *dst, int64_t dst_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        purechromashift_avx2(src, src_len, cfg, cfg_len, dst, dst_len);
+    else
+        purechromashift_any(src, src_len, cfg, cfg_len, dst, dst_len);
+}
+
+void purelumakey_avx2(const uint8_t *luma, int64_t luma_len, const uint8_t *alpha, int64_t alpha_len, const int32_t *cfg, int64_t cfg_len, uint8_t *dst, int64_t dst_len);
+void purelumakey_any(const uint8_t *luma, int64_t luma_len, const uint8_t *alpha, int64_t alpha_len, const int32_t *cfg, int64_t cfg_len, uint8_t *dst, int64_t dst_len);
+void purelumakey(const uint8_t *luma, int64_t luma_len, const uint8_t *alpha, int64_t alpha_len, const int32_t *cfg, int64_t cfg_len, uint8_t *dst, int64_t dst_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        purelumakey_avx2(luma, luma_len, alpha, alpha_len, cfg, cfg_len, dst, dst_len);
+    else
+        purelumakey_any(luma, luma_len, alpha, alpha_len, cfg, cfg_len, dst, dst_len);
+}
+
+void purergbashift_avx2(const uint8_t *src, int64_t src_len, const int32_t *cfg, int64_t cfg_len, uint8_t *dst, int64_t dst_len);
+void purergbashift_any(const uint8_t *src, int64_t src_len, const int32_t *cfg, int64_t cfg_len, uint8_t *dst, int64_t dst_len);
+void purergbashift(const uint8_t *src, int64_t src_len, const int32_t *cfg, int64_t cfg_len, uint8_t *dst, int64_t dst_len)
+{
+    if (av_get_cpu_flags() & AV_CPU_FLAG_AVX2)
+        purergbashift_avx2(src, src_len, cfg, cfg_len, dst, dst_len);
+    else
+        purergbashift_any(src, src_len, cfg, cfg_len, dst, dst_len);
+}
+#endif

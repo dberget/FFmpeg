@@ -1,5 +1,5 @@
-#ifndef OURO_purechromahold_H
-#define OURO_purechromahold_H
+#ifndef AVFILTER_OURO_PURECHROMAHOLD_H
+#define AVFILTER_OURO_PURECHROMAHOLD_H
 // purechromahold.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   u: bytes, n long, only read
 //   v: bytes, as long as the program looks into it, which nobody asks, only read

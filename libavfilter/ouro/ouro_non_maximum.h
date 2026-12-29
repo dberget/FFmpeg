@@ -1,5 +1,5 @@
-#ifndef OURO_non_maximum_H
-#define OURO_non_maximum_H
+#ifndef AVFILTER_OURO_OURO_NON_MAXIMUM_H
+#define AVFILTER_OURO_OURO_NON_MAXIMUM_H
 // non_maximum.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   dir: bytes, n long, only read
 //   s: u16, as long as the program looks into it, which nobody asks, only read

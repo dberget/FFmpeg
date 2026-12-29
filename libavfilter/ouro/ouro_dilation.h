@@ -1,5 +1,5 @@
-#ifndef OURO_dilation_H
-#define OURO_dilation_H
+#ifndef AVFILTER_OURO_OURO_DILATION_H
+#define AVFILTER_OURO_OURO_DILATION_H
 // dilation.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   p: bytes, n long, only read
 //   c0: bytes, as long as the program looks into it, which nobody asks, only read

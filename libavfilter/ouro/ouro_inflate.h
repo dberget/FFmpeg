@@ -1,5 +1,5 @@
-#ifndef OURO_inflate_H
-#define OURO_inflate_H
+#ifndef AVFILTER_OURO_OURO_INFLATE_H
+#define AVFILTER_OURO_OURO_INFLATE_H
 // inflate.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   p: bytes, n long, only read
 //   a: bytes, as long as the program looks into it, which nobody asks, only read

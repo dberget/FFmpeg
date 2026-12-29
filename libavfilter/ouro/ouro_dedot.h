@@ -1,5 +1,5 @@
-#ifndef OURO_dedot_H
-#define OURO_dedot_H
+#ifndef AVFILTER_OURO_OURO_DEDOT_H
+#define AVFILTER_OURO_OURO_DEDOT_H
 // dedot.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   s: bytes, n long, only read
 //   u: bytes, as long as the program looks into it, which nobody asks, only read

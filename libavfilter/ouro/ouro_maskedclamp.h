@@ -1,5 +1,5 @@
-#ifndef OURO_maskedclamp_H
-#define OURO_maskedclamp_H
+#ifndef AVFILTER_OURO_OURO_MASKEDCLAMP_H
+#define AVFILTER_OURO_OURO_MASKEDCLAMP_H
 // maskedclamp.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   b: bytes, n long, only read
 //   dark: bytes, as long as the program looks into it, which nobody asks, only read

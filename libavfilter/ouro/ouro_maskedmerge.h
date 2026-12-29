@@ -1,5 +1,5 @@
-#ifndef OURO_maskedmerge_H
-#define OURO_maskedmerge_H
+#ifndef AVFILTER_OURO_OURO_MASKEDMERGE_H
+#define AVFILTER_OURO_OURO_MASKEDMERGE_H
 // maskedmerge.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   b: bytes, n long, only read
 //   o: bytes, as long as the program looks into it, which nobody asks, only read

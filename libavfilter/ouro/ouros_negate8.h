@@ -1,5 +1,5 @@
-#ifndef OURO_ouros_negate8_H
-#define OURO_ouros_negate8_H
+#ifndef AVFILTER_OURO_OUROS_NEGATE8_H
+#define AVFILTER_OURO_OUROS_NEGATE8_H
 // ouros_negate8.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   src: bytes, n long, only read
 //   key: bytes, 16 long, only read

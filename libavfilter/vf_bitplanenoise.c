@@ -1,4 +1,5 @@
 
+#define OURO_X86 1 /* its loops are there for x86-64, too */
 #include "libavfilter/ouro/ouro.h"
 #ifdef OURO_LOOPS
 #include "ouro/purebitplanenoise.h"

@@ -1,5 +1,5 @@
-#ifndef OURO_maskedmin_H
-#define OURO_maskedmin_H
+#ifndef AVFILTER_OURO_OURO_MASKEDMIN_H
+#define AVFILTER_OURO_OURO_MASKEDMIN_H
 // maskedmin.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   s: bytes, n long, only read
 //   a: bytes, as long as the program looks into it, which nobody asks, only read

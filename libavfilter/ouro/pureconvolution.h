@@ -1,5 +1,5 @@
-#ifndef OURO_pureconvolution_H
-#define OURO_pureconvolution_H
+#ifndef AVFILTER_OURO_PURECONVOLUTION_H
+#define AVFILTER_OURO_PURECONVOLUTION_H
 // pureconvolution.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   c0: bytes, n long, only read
 //   c1: bytes, as long as the program looks into it, which nobody asks, only read

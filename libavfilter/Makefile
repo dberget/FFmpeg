@@ -78,6 +78,35 @@ OBJS-$(ARCH_AARCH64) += ouro/ouro_atadenoise.o \
     ouro/ouros_apply_lut.o \
     ouro/ouros_lut_planar_8bits.o \
     ouro/ouros_negate8.o
+OBJS-$(ARCH_X86_64) += ouro/x86/pick.o \
+    ouro/x86/ourank3_avx2.o \
+    ouro/x86/ourank3_any.o \
+    ouro/x86/ourank5_avx2.o \
+    ouro/x86/ourank5_any.o \
+    ouro/x86/ourank7_avx2.o \
+    ouro/x86/ourank7_any.o \
+    ouro/x86/ouro_deflate_avx2.o \
+    ouro/x86/ouro_deflate_any.o \
+    ouro/x86/ouro_dilation_avx2.o \
+    ouro/x86/ouro_dilation_any.o \
+    ouro/x86/ouro_double_threshold_avx2.o \
+    ouro/x86/ouro_double_threshold_any.o \
+    ouro/x86/ouro_erosion_avx2.o \
+    ouro/x86/ouro_erosion_any.o \
+    ouro/x86/ouro_inflate_avx2.o \
+    ouro/x86/ouro_inflate_any.o \
+    ouro/x86/ouro_non_maximum_avx2.o \
+    ouro/x86/ouro_non_maximum_any.o \
+    ouro/x86/ouro_normalize_avx2.o \
+    ouro/x86/ouro_normalize_any.o \
+    ouro/x86/purebitplanenoise_avx2.o \
+    ouro/x86/purebitplanenoise_any.o \
+    ouro/x86/purechromashift_avx2.o \
+    ouro/x86/purechromashift_any.o \
+    ouro/x86/purelumakey_avx2.o \
+    ouro/x86/purelumakey_any.o \
+    ouro/x86/purergbashift_avx2.o \
+    ouro/x86/purergbashift_any.o
 
 # subsystems
 OBJS-$(CONFIG_QSVVPP)                        += qsvvpp.o

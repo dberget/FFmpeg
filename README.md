@@ -1,8 +1,10 @@
 # FFmpeg README
 
-> **This is a fork of FFmpeg 9.0.2 with faster video filters on arm64 Macs.** Same pictures, less time: see
+> **This is a fork of FFmpeg 9.0.2 with faster video filters, on arm64 Macs and on x86-64 Linux.** Same pictures, less time: see
 > [libavfilter/ouro](libavfilter/ouro/README.md) for what was changed, checked and measured.
 > It is not made or supported by the FFmpeg project.
+
+**On an arm64 Mac:**
 
 | filter | FFmpeg 9.0.2 | this fork | times as fast |
 |---|---:|---:|---:|
@@ -71,6 +73,30 @@
 
 Whole runs on ten seconds of 1080i, Apple M3 Pro, on a computer that did other work too, so about right. 23 of the
 62 are at least twice as fast, 31 gain 1.1 to 2 times, and the last 8 show no real gain.
+
+**On x86-64 Linux:**
+
+| filter | FFmpeg 9.0.2 | this fork | times as fast |
+|---|---:|---:|---:|
+| tmedian=radius=3 | 717 ms | 32 ms | 22.3 |
+| tmedian=radius=2 | 391 ms | 29 ms | 13.6 |
+| tmedian | 194 ms | 26 ms | 7.4 |
+| dilation | 107 ms | 27 ms | 4.0 |
+| erosion | 107 ms | 27 ms | 4.0 |
+| inflate | 67 ms | 26 ms | 2.6 |
+| deflate | 68 ms | 27 ms | 2.5 |
+| normalize | 300 ms | 134 ms | 2.3 |
+| bitplanenoise | 76 ms | 35 ms | 2.2 |
+| rgbashift=rh=5:gv=-3 | 57 ms | 31 ms | 1.8 |
+| chromashift=cbh=5:crv=-3 | 27 ms | 21 ms | 1.3 |
+| edgedetect | 940 ms | 750 ms | 1.3 |
+| blurdetect | 1123 ms | 943 ms | 1.2 |
+| lumakey | 37 ms | 34 ms | 1.1 |
+| bitplanenoise=3:1 | 172 ms | 182 ms | 0.9 |
+
+Whole runs on 144 raw frames of 1280x720, AMD Ryzen 7 5700X. Fewer filters gain there, for FFmpeg has code tuned by hand
+for many of them on that chip. All others are FFmpeg's own.
+
 [How it was measured and checked](libavfilter/ouro/README.md).
 
 FFmpeg is a collection of libraries and tools to process multimedia content

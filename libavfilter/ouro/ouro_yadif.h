@@ -1,5 +1,5 @@
-#ifndef OURO_yadif_H
-#define OURO_yadif_H
+#ifndef AVFILTER_OURO_OURO_YADIF_H
+#define AVFILTER_OURO_OURO_YADIF_H
 // yadif.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   cm: bytes, n long, only read
 //   cp: bytes, as long as the program looks into it, which nobody asks, only read

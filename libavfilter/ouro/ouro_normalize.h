@@ -1,5 +1,5 @@
-#ifndef OURO_normalize_H
-#define OURO_normalize_H
+#ifndef AVFILTER_OURO_OURO_NORMALIZE_H
+#define AVFILTER_OURO_OURO_NORMALIZE_H
 // normalize.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   s: bytes, n long, only read
 //   lo: bytes, 3 long, 0 before it begins

@@ -1,5 +1,5 @@
-#ifndef OURO_purelimiter_H
-#define OURO_purelimiter_H
+#ifndef AVFILTER_OURO_PURELIMITER_H
+#define AVFILTER_OURO_PURELIMITER_H
 // purelimiter.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   src: bytes, n long, only read
 //   dst: bytes, n long

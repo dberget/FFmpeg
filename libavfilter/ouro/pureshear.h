@@ -1,5 +1,5 @@
-#ifndef OURO_pureshear_H
-#define OURO_pureshear_H
+#ifndef AVFILTER_OURO_PURESHEAR_H
+#define AVFILTER_OURO_PURESHEAR_H
 // pureshear.o, Ouro's own machine code for arm64. Written by `ouro build` --to object. It calls nothing.
 //   src: bytes, n long, only read
 //   dst: bytes, n long
