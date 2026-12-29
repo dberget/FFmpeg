@@ -9,11 +9,69 @@
 | chromanr | 4968 ms | 661 ms | 7.5 |
 | tmedian | 797 ms | 129 ms | 6.2 |
 | amplify | 727 ms | 130 ms | 5.6 |
+| bitplanenoise | 628 ms | 121 ms | 5.2 |
+| dilation | 682 ms | 133 ms | 5.1 |
+| erosion | 701 ms | 138 ms | 5.1 |
+| shear | 546 ms | 119 ms | 4.6 |
+| atadenoise | 777 ms | 185 ms | 4.2 |
 | edgedetect | 4952 ms | 1244 ms | 4.0 |
+| w3fdif | 982 ms | 258 ms | 3.8 |
+| avgblur | 517 ms | 152 ms | 3.4 |
 | yadif | 682 ms | 205 ms | 3.3 |
+| gradfun | 1162 ms | 360 ms | 3.2 |
+| kerndeint | 576 ms | 184 ms | 3.1 |
+| blurdetect | 4608 ms | 1580 ms | 2.9 |
+| colorchannelmixer | 342 ms | 134 ms | 2.6 |
+| tmidequalizer | 1332 ms | 533 ms | 2.5 |
+| normalize | 1756 ms | 759 ms | 2.3 |
+| thistogram | 751 ms | 327 ms | 2.3 |
+| deflate | 257 ms | 113 ms | 2.3 |
+| inflate | 283 ms | 129 ms | 2.2 |
+| entropy | 655 ms | 306 ms | 2.1 |
+| estdif | 8022 ms | 4039 ms | 2.0 |
+| chromakey | 1573 ms | 842 ms | 1.9 |
+| kirsch | 291 ms | 160 ms | 1.8 |
+| tinterlace | 312 ms | 174 ms | 1.8 |
+| dedot | 382 ms | 221 ms | 1.7 |
+| roberts | 240 ms | 142 ms | 1.7 |
+| lenscorrection | 202 ms | 121 ms | 1.7 |
+| histogram | 930 ms | 580 ms | 1.6 |
+| backgroundkey | 200 ms | 131 ms | 1.5 |
+| tmix | 211 ms | 138 ms | 1.5 |
+| siti | 4481 ms | 3022 ms | 1.5 |
+| deflicker | 404 ms | 274 ms | 1.5 |
+| tlut2 | 167 ms | 117 ms | 1.4 |
+| rgbashift | 205 ms | 146 ms | 1.4 |
+| lutrgb | 183 ms | 130 ms | 1.4 |
+| curves | 217 ms | 163 ms | 1.3 |
+| prewitt | 170 ms | 135 ms | 1.3 |
+| sobel | 198 ms | 157 ms | 1.3 |
+| pullup | 188 ms | 150 ms | 1.3 |
+| convolution | 175 ms | 142 ms | 1.2 |
+| chromahold | 146 ms | 118 ms | 1.2 |
+| scharr | 177 ms | 144 ms | 1.2 |
+| lumakey | 156 ms | 130 ms | 1.2 |
+| negate | 138 ms | 116 ms | 1.2 |
+| oscilloscope | 142 ms | 121 ms | 1.2 |
+| limiter | 144 ms | 123 ms | 1.2 |
+| transpose | 162 ms | 138 ms | 1.2 |
+| lutyuv | 140 ms | 123 ms | 1.1 |
+| pixelize | 154 ms | 136 ms | 1.1 |
+| epx | 476 ms | 419 ms | 1.1 |
+| eq | 164 ms | 145 ms | 1.1 |
+| lut | 140 ms | 126 ms | 1.1 |
+| chromashift | 123 ms | 117 ms | 1.1 |
+| hue | 149 ms | 142 ms | 1.1 |
+| freezedetect | 115 ms | 111 ms | 1.0 |
+| lagfun | 150 ms | 145 ms | 1.0 |
+| pixscope | 121 ms | 117 ms | 1.0 |
+| scdet | 109 ms | 106 ms | 1.0 |
+| interlace | 143 ms | 142 ms | 1.0 |
+| boxblur | 1670 ms | 1672 ms | 1.0 |
 
-Whole runs on ten seconds of 1080i, Apple M3 Pro. Of 62 filters timed, 23 are at least twice as fast, 31 gain
-1.1 to 2 times, and 8 show no real gain: [all of them](libavfilter/ouro/README.md#times).
+Whole runs on ten seconds of 1080i, Apple M3 Pro, on a computer that did other work too, so about right. 23 of the
+62 are at least twice as fast, 31 gain 1.1 to 2 times, and the last 8 show no real gain.
+[How it was measured and checked](libavfilter/ouro/README.md).
 
 FFmpeg is a collection of libraries and tools to process multimedia content
 such as audio, video, subtitles and related metadata.
