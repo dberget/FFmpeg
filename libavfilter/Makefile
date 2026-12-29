@@ -31,7 +31,14 @@ OBJS-$(HAVE_LIBC_MSVCRT)                     += file_open.o
 OBJS-$(HAVE_THREADS)                         += pthread.o
 
 # loops in Ouro, see ouro/README.md
-OBJS-$(ARCH_AARCH64) += ouro/ouro_lutcube16.o \
+OBJS-$(ARCH_AARCH64) += ouro/ouro_dct8.o \
+    ouro/ouro_dct8rows.o \
+    ouro/ouro_dct16.o \
+    ouro/ouro_dct16rows.o \
+    ouro/ouro_nlmean.o \
+    ouro/ouro_nlbox.o \
+    ouro/ouro_nlbox3.o \
+    ouro/ouro_lutcube16.o \
     ouro/ouro_lutcube.o \
     ouro/ouro_gblurout.o \
     ouro/ouro_gblurturn.o \
@@ -133,6 +140,13 @@ OBJS-$(ARCH_AARCH64) += ouro/ouro_lutcube16.o \
     ouro/ouros_lut_planar_8bits.o \
     ouro/ouros_negate8.o
 OBJS-$(ARCH_X86_64) += ouro/x86/pick.o \
+    ouro/x86/ouro_dct8_avx2.o ouro/x86/ouro_dct8_any.o \
+    ouro/x86/ouro_dct8rows_avx2.o ouro/x86/ouro_dct8rows_any.o \
+    ouro/x86/ouro_dct16_avx2.o ouro/x86/ouro_dct16_any.o \
+    ouro/x86/ouro_dct16rows_avx2.o ouro/x86/ouro_dct16rows_any.o \
+    ouro/x86/ouro_nlmean_avx2.o ouro/x86/ouro_nlmean_any.o \
+    ouro/x86/ouro_nlbox_avx2.o ouro/x86/ouro_nlbox_any.o \
+    ouro/x86/ouro_nlbox3_avx2.o ouro/x86/ouro_nlbox3_any.o \
     ouro/x86/ouro_lutcube_avx2.o ouro/x86/ouro_lutcube_any.o \
     ouro/x86/ouro_vibrance_avx2.o ouro/x86/ouro_vibrance_any.o \
     ouro/x86/ouro_cas16_avx2.o ouro/x86/ouro_cas16_any.o \

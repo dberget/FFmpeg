@@ -28,6 +28,9 @@
  * Tasche (DOI: 10.1016/j.laa.2004.07.015).
  */
 
+#define OURO_X86 1
+#include "libavfilter/ouro/ouro.h"
+
 #include "libavutil/avassert.h"
 #include "libavutil/eval.h"
 #include "libavutil/mem.h"
@@ -574,7 +577,12 @@ static int config_input(AVFilterLink *inlink)
     av_log(ctx, AV_LOG_DEBUG, "threads: [max=%d hmax=%d user=%d] => %d\n",
            MAX_THREADS, max_slice_h, ff_filter_get_nb_threads(ctx), s->nb_threads);
 
+#ifdef OURO_LOOPS
+    /* the loops take the blocks of a row by 8 */
+    s->p_linesize = linesize = FFALIGN(s->pr_width + 8, 32);
+#else
     s->p_linesize = linesize = FFALIGN(s->pr_width, 32);
+#endif
     for (i = 0; i < 2; i++) {
         s->cbuf[i][0] = av_malloc_array(linesize * s->pr_height, sizeof(*s->cbuf[i][0]));
         s->cbuf[i][1] = av_malloc_array(linesize * s->pr_height, sizeof(*s->cbuf[i][1]));
@@ -667,6 +675,47 @@ typedef struct ThreadData {
     float *src, *dst;
 } ThreadData;
 
+#ifdef OURO_LOOPS
+#include "libavutil/intfloat.h"
+#include "ouro/ouro_dct8.h"
+#include "ouro/ouro_dct8rows.h"
+#include "ouro/ouro_dct16.h"
+#include "ouro/ouro_dct16rows.h"
+
+/* The sums of all blocks of a slice, one pixel apart. The first pass of a row of pixels is the same for all blocks that hold it, so it is done
+ * once; neighbouring blocks go side by side through the others. 1 if there is no room for it. */
+static int block_sums_ouro(const DCTdnoizContext *s, const float *src, float *slice, int rows)
+{
+    const int b = s->bsize, linesize = s->p_linesize, many = s->pr_width - b + 1, up = FFALIGN(many, 8), size = b * b * 64;
+    const int64_t all = b * b * (int64_t)up;
+    uint32_t *h = av_malloc_array(all + 2 * size, sizeof(*h)), *d = h + all;
+    const int32_t m[1] = { up };
+
+    if (!h)
+        return 1;
+    for (int y = 0; y < rows + b - 1; y++) {
+        const uint32_t *in = (const uint32_t *)(src + y * (ptrdiff_t)linesize);
+        uint32_t *to = h + y % b * (ptrdiff_t)b * up;
+
+        if (b == 8)
+            ouro_dct8rows(in, up + b - 1, m, 1, to, b * (int64_t)up);
+        else
+            ouro_dct16rows(in, up + b - 1, m, 1, to, b * (int64_t)up);
+        if (y >= b - 1) {
+            const int32_t set[4] = { many, (y + 1) % b, linesize, av_float2int((int)s->th) };
+            uint32_t *out = (uint32_t *)(slice + (y - b + 1) * (ptrdiff_t)linesize);
+            const int64_t places = (b - 1) * (int64_t)linesize + up + b - 1;
+            if (b == 8)
+                ouro_dct8(h, all, set, 4, out, places, d, size, d + size, size);
+            else
+                ouro_dct16(h, all, set, 4, out, places, d, size, d + size, size);
+        }
+    }
+    av_free(h);
+    return 0;
+}
+#endif
+
 static int filter_slice(AVFilterContext *ctx,
                         void *arg, int jobnr, int nb_jobs)
 {
@@ -692,6 +741,9 @@ static int filter_slice(AVFilterContext *ctx,
     memset(slice, 0, (slice_h + s->bsize - 1) * dst_linesize * sizeof(*slice));
 
     // block dct sums
+#ifdef OURO_LOOPS
+    if (s->step > 1 || s->expr_str || slice_h <= 0 || block_sums_ouro(s, src, slice, slice_h))
+#endif
     for (y = 0; y < slice_h; y += s->step) {
         for (x = 0; x < w - s->bsize + 1; x += s->step)
             s->filter_freq_func(s, src + x, src_linesize,

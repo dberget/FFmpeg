@@ -29,6 +29,9 @@
  *   of floats)
  */
 
+#define OURO_X86 1
+#include "libavfilter/ouro/ouro.h"
+
 #include "libavutil/avassert.h"
 #include "libavutil/mem.h"
 #include "libavutil/opt.h"
@@ -340,6 +343,104 @@ static void weight_averages(uint8_t *dst, ptrdiff_t dst_linesize,
     }
 }
 
+#ifdef OURO_LOOPS
+#include "ouro/ouro_nlbox.h"
+#include "ouro/ouro_nlbox3.h"
+#include "ouro/ouro_nlmean.h"
+
+/* The sums of a patch from running sums of a few rows that stay in the cache, instead of from a sum over the whole picture for each shift. Each job
+ * has rows of its own and does all shifts for them, a piece of the picture at a time, in the order in which they are added elsewhere. */
+#define OURO_NL_ROWS 32
+#define OURO_NL_WIDE 1024
+
+typedef struct OuroNlmeans {
+    const uint8_t *pad; /* the first pixel of the picture, which goes on around itself */
+    ptrdiff_t stride;
+    uint8_t *dst;
+    ptrdiff_t dst_linesize;
+    uint8_t *room;
+    size_t room_size;
+    int w, h, p, r, small;
+} OuroNlmeans;
+
+static int nlmeans_rows_ouro(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
+{
+    NLMeansContext *s = ctx->priv;
+    const OuroNlmeans *t = arg;
+    const int p = t->p, r = t->r, w = t->w, h = t->h, patch = 2 * p + 1, most = s->max_meaningful_diff;
+    const int start = ff_slice_pos(h, jobnr, nb_jobs), end = ff_slice_pos(h, jobnr + 1, nb_jobs);
+    uint32_t *ring = (uint32_t *)(t->room + jobnr * t->room_size), weight[64], d[64];
+    uint16_t beside[4200], d16[64];
+
+    for (int y0 = start; y0 < end; y0 += OURO_NL_ROWS)
+        for (int x0 = 0; x0 < w; x0 += OURO_NL_WIDE)
+            for (int offy = -r; offy <= r; offy++)
+                for (int offx = -r; offx <= r; offx++) {
+                    const int top = FFMAX(y0, -offy), bottom = FFMIN3(y0 + OURO_NL_ROWS, end, h - offy);
+                    const int left = FFMAX(x0, -offx), right = FFMIN3(x0 + OURO_NL_WIDE, w, w - offx);
+                    const int rows = bottom - top, wide = right - left, cols = wide + 2 * p, up = FFALIGN(wide, 64);
+                    const uint8_t *a = t->pad + (top - p) * t->stride + left - p, *b = a + offy * t->stride + offx;
+                    const int32_t set[6] = { t->stride, rows, wide, most, s->linesize, p };
+                    const int64_t size = (rows + 2 * p) * t->stride, floats = (rows - 1) * (int64_t)s->linesize + up;
+                    uint32_t *tot = (uint32_t *)(s->total_weight + top * (ptrdiff_t)s->linesize + left);
+                    uint32_t *sum = (uint32_t *)(s->sum + top * (ptrdiff_t)s->linesize + left);
+
+                    if (!offx && !offy || rows <= 0 || wide <= 0)
+                        continue;
+                    if (t->small) {
+                        uint16_t *ring16 = (uint16_t *)ring, *c = ring16 + patch * cols;
+                        memset(ring16, 0, (patch * cols + cols + 64) * sizeof(*ring16));
+                        ouro_nlbox3(a, size, b, size, set, 5, (const uint32_t *)s->weight_lut, most + 1, tot, floats, sum, floats,
+                                    ring16, patch * cols, c, cols + 64, beside, 4200, weight, 64, d16, 64);
+                    } else {
+                        uint32_t *c = ring + patch * cols, *add = c + cols + 4;
+                        memset(ring, 0, (patch * cols + cols + 4 + cols + 72) * sizeof(*ring));
+                        ouro_nlbox(a, size, b, size, set, 6, (const uint32_t *)s->weight_lut, most + 1, tot, floats, sum, floats,
+                                   ring, patch * cols, c, cols + 4, add, cols + 72, weight, 64, d, 64);
+                    }
+                }
+    for (int y = start; y < end; y++)
+        ouro_nlmean((const uint32_t *)s->total_weight + y * (ptrdiff_t)s->linesize, w, (const uint32_t *)s->sum + y * (ptrdiff_t)s->linesize, w,
+                    t->pad + y * t->stride, w, t->dst + y * t->dst_linesize, w);
+    return 0;
+}
+
+/* 1 if there is no room for it, or the picture is too small */
+static int nlmeans_plane_ouro(AVFilterContext *ctx, int w, int h, int p, int r,
+                              uint8_t *dst, ptrdiff_t dst_linesize, const uint8_t *src, ptrdiff_t src_linesize)
+{
+    NLMeansContext *s = ctx->priv;
+    const int e = r + p, jobs = FFMIN(FFMAX(h / 16, 1), ff_filter_get_nb_threads(ctx)), patch = 2 * p + 1;
+    OuroNlmeans t = { .stride = FFALIGN(w + 2 * e + 80, 64), .dst = dst, .dst_linesize = dst_linesize, .w = w, .h = h, .p = p, .r = r };
+    uint8_t *pad;
+
+    if (w <= 2 * e + 16 || h <= 2 * e + 16)
+        return 1;
+    /* squares of 7 x 7 that fit into 16 bits */
+    t.small = p == 3 && s->max_meaningful_diff <= 65535 / 49;
+    t.room_size = FFALIGN(((patch + 2) * (size_t)(OURO_NL_WIDE + 2 * p) + 76) * sizeof(uint32_t), 64);
+    t.room = av_malloc_array(jobs, t.room_size);
+    pad = av_malloc_array(h + 2 * e, t.stride);
+    if (!t.room || !pad) {
+        av_free(t.room);
+        av_free(pad);
+        return 1;
+    }
+    t.pad = pad + e * t.stride + e;
+    for (int y = -e; y < h + e; y++) {
+        const uint8_t *from = src + av_clip(y, 0, h - 1) * src_linesize;
+        uint8_t *to = pad + (y + e) * t.stride;
+        memset(to, from[0], e);
+        memcpy(to + e, from, w);
+        memset(to + e + w, from[w - 1], t.stride - e - w);
+    }
+    ff_filter_execute(ctx, nlmeans_rows_ouro, &t, NULL, jobs);
+    av_free(t.room);
+    av_free(pad);
+    return 0;
+}
+#endif
+
 static int nlmeans_plane(AVFilterContext *ctx, int w, int h, int p, int r,
                          uint8_t *dst, ptrdiff_t dst_linesize,
                          const uint8_t *src, ptrdiff_t src_linesize)
@@ -353,6 +454,11 @@ static int nlmeans_plane(AVFilterContext *ctx, int w, int h, int p, int r,
 
     memset(s->total_weight, 0, s->linesize * h * sizeof(*s->total_weight));
     memset(s->sum, 0, s->linesize * h * sizeof(*s->sum));
+
+#ifdef OURO_LOOPS
+    if (!nlmeans_plane_ouro(ctx, w, h, p, r, dst, dst_linesize, src, src_linesize))
+        return 0;
+#endif
 
     for (int offy = -r; offy <= r; offy++) {
         for (int offx = -r; offx <= r; offx++) {

@@ -13,10 +13,12 @@
 | median=2 (5x5) | 3126 ms | 173 ms | 18.1 |
 | minterpolate=mi_mode=blend | 1956 ms | 191 ms | 10.2 |
 | median=3 (7x7) | 3085 ms | 320 ms | 9.6 |
+| nlmeans, 40 frames | 23700 ms | 2942 ms | 8.1 |
 | chromanr | 4968 ms | 661 ms | 7.5 |
 | vmafmotion | 1686 ms | 226 ms | 7.5 |
 | tmedian | 797 ms | 129 ms | 6.2 |
 | removegrain=8 | 755 ms | 128 ms | 5.9 |
+| nlmeans=s=3, 40 frames | 23749 ms | 4108 ms | 5.8 |
 | amplify | 727 ms | 130 ms | 5.6 |
 | drawgrid=w=40:h=40 | 841 ms | 158 ms | 5.3 |
 | bitplanenoise | 628 ms | 121 ms | 5.2 |
@@ -32,6 +34,7 @@
 | yadif | 682 ms | 205 ms | 3.3 |
 | cas=.5, yuv420p10 | 798 ms | 243 ms | 3.3 |
 | gradfun | 1162 ms | 360 ms | 3.2 |
+| dctdnoiz=s=5, rgb24, 40 frames | 6376 ms | 1998 ms | 3.2 |
 | kerndeint | 576 ms | 184 ms | 3.1 |
 | colortemperature=5000, rgb24 | 440 ms | 143 ms | 3.1 |
 | blurdetect | 4608 ms | 1580 ms | 2.9 |
@@ -116,11 +119,13 @@ Whole runs on ten seconds of 1080i, Apple M3 Pro, on a computer that did other w
 | drawgrid=w=40:h=40 | 189 ms | 25 ms | 7.6 |
 | tmedian | 194 ms | 26 ms | 7.4 |
 | vmafmotion | 317 ms | 47 ms | 6.7 |
+| nlmeans | 21044 ms | 3987 ms | 5.3 |
 | huesaturation=20:.3 | 203 ms | 50 ms | 4.1 |
 | dilation | 107 ms | 27 ms | 4.0 |
 | erosion | 107 ms | 27 ms | 4.0 |
 | colorbalance=.3, rgb24 | 369 ms | 93 ms | 4.0 |
 | unsharp=5:5:1:5:5:1 | 139 ms | 37 ms | 3.8 |
+| nlmeans=s=3 | 21172 ms | 5519 ms | 3.8 |
 | cas=.5 | 232 ms | 67 ms | 3.5 |
 | rotate=.3 | 220 ms | 76 ms | 2.9 |
 | signalstats | 195 ms | 67 ms | 2.9 |
@@ -133,6 +138,7 @@ Whole runs on ten seconds of 1080i, Apple M3 Pro, on a computer that did other w
 | histeq, rgb24 | 605 ms | 245 ms | 2.5 |
 | lut3d (17x17x17), rgb24 | 330 ms | 134 ms | 2.5 |
 | lut3d, gbrp | 315 ms | 126 ms | 2.5 |
+| dctdnoiz=s=5 | 8091 ms | 3290 ms | 2.5 |
 | unsharp=3:3:1 | 80 ms | 33 ms | 2.4 |
 | normalize | 300 ms | 134 ms | 2.3 |
 | bitplanenoise | 76 ms | 35 ms | 2.2 |
