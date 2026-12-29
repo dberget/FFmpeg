@@ -18,6 +18,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include "libavfilter/ouro/ouro.h"
+
 #include "libavutil/imgutils.h"
 #include "libavutil/mem.h"
 #include "libavutil/pixdesc.h"
@@ -288,7 +290,19 @@ static void compute_histogram8(const uint8_t *src, ptrdiff_t linesize,
     memset(histogram, 0, hsize * sizeof(*histogram));
 
     for (int y = 0; y < h; y++) {
+#ifdef OURO_LOOPS
+        if (w>=512 && (int64_t)w*h<=16777216 && hsize>=256) {
+            unsigned banks[4][256] = {0};
+            int j=0;
+            for (;j<=w-4;j+=4)
+                for (int k=0;k<4;k++) banks[k][src[j+k]]++;
+            for (;j<w;j++) banks[0][src[j]]++;
+            for (int k=0;k<256;k++)
+                histogram[k]+=banks[0][k]+banks[1][k]+banks[2][k]+banks[3][k];
+        } else for (int x = 0; x < w; x++)
+#else
         for (int x = 0; x < w; x++)
+#endif
             histogram[src[x]] += 1;
         src += linesize;
     }

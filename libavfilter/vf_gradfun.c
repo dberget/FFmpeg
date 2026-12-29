@@ -19,6 +19,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include "libavfilter/ouro/ouro.h"
+
 /**
  * @file
  * gradfun debanding filter, ported from MPlayer
@@ -42,6 +44,9 @@
 #include "filters.h"
 #include "gradfun.h"
 #include "video.h"
+#ifdef OURO_LOOPS
+#include "ouro/ouro_gradfun.h"
+#endif
 
 DECLARE_ALIGNED(16, static const uint16_t, dither)[8][8] = {
     {0x00,0x60,0x18,0x78,0x06,0x66,0x1E,0x7E},
@@ -56,6 +61,24 @@ DECLARE_ALIGNED(16, static const uint16_t, dither)[8][8] = {
 
 void ff_gradfun_filter_line_c(uint8_t *dst, const uint8_t *src, const uint16_t *dc, int width, int thresh, const uint16_t *dithers)
 {
+#ifdef OURO_LOOPS
+    // The dither of a row, once for each of its eight rows, and room for a row of dc.
+    static _Thread_local uint16_t row[8][8192 + 64], room[8192 + 64];
+    static _Thread_local uint8_t same[8192];
+    static _Thread_local const uint16_t *of[8];
+    if (width > 0 && width <= 8192) {
+        const int k = ((uintptr_t)dithers >> 4) & 7;
+        const int32_t t = thresh;
+        if (of[k] != dithers) {
+            for (int q = 0; q < 8192; q++) row[k][q] = dithers[q & 7];
+            of[k] = dithers;
+        }
+        // The frame may be filtered in place, and no two arrays of a loop may overlap.
+        if (src == dst) src = memcpy(same, src, width);
+        ouro_gradfun(src, width, dc, width / 2 + 1, row[k], width, &t, 1, dst, width, room, width + 16);
+        return;
+    }
+#endif
     int x;
     for (x = 0; x < width; dc += x & 1, x++) {
         int pix = src[x] << 7;

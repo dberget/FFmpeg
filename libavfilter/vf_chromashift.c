@@ -1,3 +1,25 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include "ouro/purergbashift.h"
+#include <string.h>
+#ifndef OU_MEETS
+#define OU_MEETS
+static inline int ou_meets(const void *a, size_t n, const void *b, size_t m)
+{
+    return (const char *)a < (const char *)b + m && (const char *)b < (const char *)a + n;
+}
+#endif
+#include "ouro/purechromashift.h"
+#include <string.h>
+#ifndef OU_MEETS
+#define OU_MEETS
+static inline int ou_meets(const void *a, size_t n, const void *b, size_t m)
+{
+    return (const char *)a < (const char *)b + m && (const char *)b < (const char *)a + n;
+}
+#endif
+#endif
 /*
  * Copyright (c) 2018 Paul B Mahol
  *
@@ -87,7 +109,12 @@ static int smear_slice ## depth(AVFilterContext *ctx, void *arg, int jobnr, int 
     return 0;                                                                             \
 }
 
+#ifdef OURO_LOOPS
+static int smear_slice8(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs) { ChromaShiftContext *s = ctx->priv; AVFrame *in = s->in; AVFrame *out = arg; const int sulinesize = in->linesize[1] / 1; const int svlinesize = in->linesize[2] / 1; const int ulinesize = out->linesize[1] / 1; const int vlinesize = out->linesize[2] / 1; const int cbh = s->cbh; const int cbv = s->cbv; const int crh = s->crh; const int crv = s->crv; const int h = s->height[1]; const int w = s->width[1]; const int slice_start = ff_slice_pos(h, jobnr, nb_jobs); const int slice_end = ff_slice_pos(h, jobnr + 1, nb_jobs); const uint8_t *su = (const uint8_t *)in->data[1]; const uint8_t *sv = (const uint8_t *)in->data[2]; uint8_t *du = (uint8_t *)out->data[1] + slice_start * ulinesize; uint8_t *dv = (uint8_t *)out->data[2] + slice_start * vlinesize; for (int y = slice_start; y < slice_end; y++) { const int duy = av_clip(y - cbv, 0, h-1) * sulinesize; const int dvy = av_clip(y - crv, 0, h-1) * svlinesize; if (w>0 && w<=16384) { { int ow=(w); uint8_t ob0[16384]; const uint8_t *oi0=(const uint8_t*)(su+duy); if (ou_meets(oi0,ow,du,(size_t)(ow)*sizeof(*(du)))) oi0=memcpy(ob0,oi0,ow); int32_t oc[]={cbh}; purechromashift(oi0,ow,oc,1,du,ow); } { int ow=(w); uint8_t ob0[16384]; const uint8_t *oi0=(const uint8_t*)(sv+dvy); if (ou_meets(oi0,ow,dv,(size_t)(ow)*sizeof(*(dv)))) oi0=memcpy(ob0,oi0,ow); int32_t oc[]={crh}; purechromashift(oi0,ow,oc,1,dv,ow); } } else for (int x = 0; x < w; x++) { du[x] = su[av_clip(x - cbh, 0, w - 1) + duy]; dv[x] = sv[av_clip(x - crh, 0, w - 1) + dvy]; } du += ulinesize; dv += vlinesize; } return 0; }
+
+#else
 DEFINE_SMEAR(8, uint8_t, 1)
+#endif
 DEFINE_SMEAR(16, uint16_t, 2)
 
 #define DEFINE_WRAP(depth, type, div)                                                     \
@@ -209,7 +236,12 @@ static int rgbasmear_slice ## depth(AVFilterContext *ctx, void *arg, int jobnr, 
     return 0;                                                                             \
 }
 
+#ifdef OURO_LOOPS
+static int rgbasmear_slice8(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs) { ChromaShiftContext *s = ctx->priv; AVFrame *in = s->in; AVFrame *out = arg; const int srlinesize = in->linesize[2] / 1; const int sglinesize = in->linesize[0] / 1; const int sblinesize = in->linesize[1] / 1; const int salinesize = in->linesize[3] / 1; const int rlinesize = out->linesize[2] / 1; const int glinesize = out->linesize[0] / 1; const int blinesize = out->linesize[1] / 1; const int alinesize = out->linesize[3] / 1; const int rh = s->rh; const int rv = s->rv; const int gh = s->gh; const int gv = s->gv; const int bh = s->bh; const int bv = s->bv; const int ah = s->ah; const int av = s->av; const int h = s->height[1]; const int w = s->width[1]; const int slice_start = ff_slice_pos(h, jobnr, nb_jobs); const int slice_end = ff_slice_pos(h, jobnr + 1, nb_jobs); const uint8_t *sr = (const uint8_t *)in->data[2]; const uint8_t *sg = (const uint8_t *)in->data[0]; const uint8_t *sb = (const uint8_t *)in->data[1]; const uint8_t *sa = (const uint8_t *)in->data[3]; uint8_t *dr = (uint8_t *)out->data[2] + slice_start * rlinesize; uint8_t *dg = (uint8_t *)out->data[0] + slice_start * glinesize; uint8_t *db = (uint8_t *)out->data[1] + slice_start * blinesize; uint8_t *da = (uint8_t *)out->data[3] + slice_start * alinesize; for (int y = slice_start; y < slice_end; y++) { const int ry = av_clip(y - rv, 0, h-1) * srlinesize; const int gy = av_clip(y - gv, 0, h-1) * sglinesize; const int by = av_clip(y - bv, 0, h-1) * sblinesize; int ay; if (w>0 && w<=16384) { { int ow=(w); uint8_t ob0[16384]; const uint8_t *oi0=(const uint8_t*)(sr+ry); if (ou_meets(oi0,ow,dr,(size_t)(ow)*sizeof(*(dr)))) oi0=memcpy(ob0,oi0,ow); int32_t oc[]={rh}; purergbashift(oi0,ow,oc,1,dr,ow); } { int ow=(w); uint8_t ob0[16384]; const uint8_t *oi0=(const uint8_t*)(sg+gy); if (ou_meets(oi0,ow,dg,(size_t)(ow)*sizeof(*(dg)))) oi0=memcpy(ob0,oi0,ow); int32_t oc[]={gh}; purergbashift(oi0,ow,oc,1,dg,ow); } { int ow=(w); uint8_t ob0[16384]; const uint8_t *oi0=(const uint8_t*)(sb+by); if (ou_meets(oi0,ow,db,(size_t)(ow)*sizeof(*(db)))) oi0=memcpy(ob0,oi0,ow); int32_t oc[]={bh}; purergbashift(oi0,ow,oc,1,db,ow); } } else for (int x = 0; x < w; x++) { dr[x] = sr[av_clip(x - rh, 0, w - 1) + ry]; dg[x] = sg[av_clip(x - gh, 0, w - 1) + gy]; db[x] = sb[av_clip(x - bh, 0, w - 1) + by]; } dr += rlinesize; dg += glinesize; db += blinesize; if (s->nb_planes < 4) continue; ay = av_clip(y - av, 0, h-1) * salinesize; for (int x = 0; x < w; x++) { da[x] = sa[av_clip(x - ah, 0, w - 1) + ay]; } da += alinesize; } return 0; }
+
+#else
 DEFINE_RGBASMEAR(8, uint8_t, 1)
+#endif
 DEFINE_RGBASMEAR(16, uint16_t, 2)
 
 #define DEFINE_RGBAWRAP(depth, type, div)                                                     \

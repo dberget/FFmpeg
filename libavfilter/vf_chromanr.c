@@ -1,3 +1,8 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include <arm_neon.h>
+#endif
 /*
  * Copyright (c) 2020 Paul B Mahol
  *
@@ -178,7 +183,116 @@ static int distance ## _slice##name(AVFilterContext *ctx, void *arg,            
     return 0;                                                                          \
 }
 
+#ifdef OURO_LOOPS
+#define OU_PATCH(distance, name, ctype, type, fun, extra)                             \
+static int distance ## _slice##name(AVFilterContext *ctx, void *arg,                     \
+                                    int jobnr, int nb_jobs)                              \
+{                                                                                        \
+    ChromaNRContext *s = ctx->priv;                                                      \
+    AVFrame *in = arg;                                                                   \
+    AVFrame *out = s->out;                                                               \
+                                                                                         \
+    {                                                                                    \
+        const int h = s->planeheight[0];                                                 \
+        const int slice_start = ff_slice_pos(h, jobnr, nb_jobs);                         \
+        const int slice_end = ff_slice_pos(h, jobnr + 1, nb_jobs);                       \
+                                                                                         \
+        av_image_copy_plane(out->data[0] + slice_start * out->linesize[0],               \
+                            out->linesize[0],                                            \
+                            in->data[0] + slice_start * in->linesize[0],                 \
+                            in->linesize[0],                                             \
+                            s->linesize[0], slice_end - slice_start);                    \
+                                                                                         \
+        if (s->nb_planes == 4) {                                                         \
+            av_image_copy_plane(out->data[3] + slice_start * out->linesize[3],           \
+                                out->linesize[3],                                        \
+                                in->data[3] + slice_start * in->linesize[3],             \
+                                in->linesize[3],                                         \
+                                s->linesize[3], slice_end - slice_start);                \
+        }                                                                                \
+    }                                                                                    \
+                                                                                         \
+    const int in_ylinesize = in->linesize[0];                                            \
+    const int in_ulinesize = in->linesize[1];                                            \
+    const int in_vlinesize = in->linesize[2];                                            \
+    const int out_ulinesize = out->linesize[1];                                          \
+    const int out_vlinesize = out->linesize[2];                                          \
+    const int chroma_w = s->chroma_w;                                                    \
+    const int chroma_h = s->chroma_h;                                                    \
+    const int stepw = s->stepw;                                                          \
+    const int steph = s->steph;                                                          \
+    const int sizew = s->sizew;                                                          \
+    const int sizeh = s->sizeh;                                                          \
+    const int thres = s->thres;                                                          \
+    const int thres_y = s->thres_y;                                                      \
+    const int thres_u = s->thres_u;                                                      \
+    const int thres_v = s->thres_v;                                                      \
+    const int h = s->planeheight[1];                                                     \
+    const int w = s->planewidth[1];                                                      \
+    const int slice_start = ff_slice_pos(h, jobnr, nb_jobs);                             \
+    const int slice_end = ff_slice_pos(h, jobnr + 1, nb_jobs);                           \
+    type *out_uptr = (type *)(out->data[1] + slice_start * out_ulinesize);               \
+    type *out_vptr = (type *)(out->data[2] + slice_start * out_vlinesize);               \
+                                                                                         \
+    for (int y = slice_start; y < slice_end; y++) {                                      \
+        const type *in_yptr = (const type *)(in->data[0] + y * chroma_h * in_ylinesize); \
+        const type *in_uptr = (const type *)(in->data[1] + y * in_ulinesize);            \
+        const type *in_vptr = (const type *)(in->data[2] + y * in_vlinesize);            \
+        const int yystart = FFMAX(0, y - sizeh);                                         \
+        const int yystop  = FFMIN(h - 1, y + sizeh);                                     \
+                                                                                         \
+        for (int x = 0; x < w; x++) {if (chroma_w==2 && x>=sizew && x<=w-sizew-8 &&             x+sizew+8<=s->planewidth[0]/2 && thres>=0 && thres<=65535 &&             (2*sizew+1)*(2*sizeh+1)<=255) {         uint8x8_t a=vld2_u8(in_yptr+2*x).val[0], b=vld1_u8(in_uptr+x), c=vld1_u8(in_vptr+x);         uint16x8_t tu=vmovl_u8(b), tv=vmovl_u8(c), count=vdupq_n_u16(1);         for (int row=yystart;row<=yystop;row+=steph) {             const uint8_t *p=in->data[0]+row*chroma_h*in_ylinesize;             const uint8_t *q=in->data[1]+row*in_ulinesize;             const uint8_t *r=in->data[2]+row*in_vlinesize;             for (int k=x-sizew;k<=x+sizew;k+=stepw) {                 uint8x8_t l=vld2_u8(p+2*k).val[0], u=vld1_u8(q+k), v=vld1_u8(r+k);                 uint16x8_t dist=vabdl_u8(a,l);                 dist=vabal_u8(dist,b,u); dist=vabal_u8(dist,c,v);                 uint16x8_t mask=vcltq_u16(dist,vdupq_n_u16(thres));                 tu=vaddq_u16(tu,vandq_u16(mask,vmovl_u8(u)));                 tv=vaddq_u16(tv,vandq_u16(mask,vmovl_u8(v)));                 count=vsubq_u16(count,mask);             }         }         uint16_t us[8],vs[8],ns[8];         vst1q_u16(us,tu); vst1q_u16(vs,tv); vst1q_u16(ns,count);         for (int k=0;k<8;k++) {             out_uptr[x+k]=(us[k]+ns[k]/2)/ns[k];             out_vptr[x+k]=(vs[k]+ns[k]/2)/ns[k];         }         x+=7; continue;     }                                                    \
+            const int xxstart = FFMAX(0, x - sizew);                                     \
+            const int xxstop  = FFMIN(w - 1, x + sizew);                                 \
+            const int cy = in_yptr[x * chroma_w];                                        \
+            const int cu = in_uptr[x];                                                   \
+            const int cv = in_vptr[x];                                                   \
+            int su = cu;                                                                 \
+            int sv = cv;                                                                 \
+            int cn = 1;                                                                  \
+                                                                                         \
+            for (int yy = yystart; yy <= yystop; yy += steph) {                          \
+                const type *in_y = (const type *)(in->data[0] + yy * chroma_h * in_ylinesize); \
+                const type *in_u = (const type *)(in->data[1] + yy * in_ulinesize);            \
+                const type *in_v = (const type *)(in->data[2] + yy * in_vlinesize);            \
+                                                                                                  \
+                for (int xx = xxstart; xx <= xxstop; xx += stepw) {                    \
+                    const ctype Y = in_y[xx * chroma_w];                               \
+                    const ctype U = in_u[xx];                                          \
+                    const ctype V = in_v[xx];                                          \
+                    const ctype cyY = FFABS(cy - Y);                                   \
+                    const ctype cuU = FFABS(cu - U);                                   \
+                    const ctype cvV = FFABS(cv - V);                                   \
+                                                                                       \
+                    if (extra && fun(cyY, cuU, cvV) < thres &&                         \
+                        cuU < thres_u && cvV < thres_v &&                              \
+                        cyY < thres_y) {                                               \
+                        su += U;                                                       \
+                        sv += V;                                                       \
+                        cn++;                                                          \
+                    } else if (!extra && fun(cyY, cuU, cvV) < thres) {                 \
+                        su += U;                                                       \
+                        sv += V;                                                       \
+                        cn++;                                                          \
+                    }                                                                  \
+                }                                                                      \
+            }                                                                          \
+                                                                                       \
+            out_uptr[x] = (su + (cn >> 1)) / cn;                                       \
+            out_vptr[x] = (sv + (cn >> 1)) / cn;                                       \
+        }                                                                              \
+                                                                                       \
+        out_uptr += out_ulinesize / sizeof(type);                                      \
+        out_vptr += out_vlinesize / sizeof(type);                                      \
+    }                                                                                  \
+                                                                                       \
+    return 0;                                                                          \
+}
+
+OU_PATCH(manhattan, 8,  int, uint8_t, MANHATTAN_DISTANCE, 0)
+#else
 FILTER_FUNC(manhattan, 8,  int, uint8_t, MANHATTAN_DISTANCE, 0)
+#endif
 FILTER_FUNC(manhattan, 16, int, uint16_t, MANHATTAN_DISTANCE, 0)
 
 FILTER_FUNC(euclidean, 8,  int, uint8_t, EUCLIDEAN_DISTANCE, 0)

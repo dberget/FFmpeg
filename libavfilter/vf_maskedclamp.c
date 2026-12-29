@@ -18,6 +18,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include "libavfilter/ouro/ouro.h"
+
 #include "libavutil/imgutils.h"
 #include "libavutil/pixdesc.h"
 #include "libavutil/opt.h"
@@ -26,6 +28,9 @@
 #include "video.h"
 #include "framesync.h"
 #include "maskedclamp.h"
+#ifdef OURO_LOOPS
+#include "ouro/ouro_maskedclamp.h"
+#endif
 
 #define OFFSET(x) offsetof(MaskedClampContext, x)
 #define FLAGS AV_OPT_FLAG_FILTERING_PARAM|AV_OPT_FLAG_VIDEO_PARAM|AV_OPT_FLAG_RUNTIME_PARAM
@@ -178,6 +183,13 @@ static void maskedclamp##name(const uint8_t *bbsrc, uint8_t *ddst,              
 }
 
 MASKEDCLAMP(uint8_t, 8)
+#ifdef OURO_LOOPS
+static void maskedclamp_ouro(const uint8_t *b, uint8_t *dst, const uint8_t *dark, const uint8_t *bright, int w, int undershoot, int overshoot)
+{
+    const int32_t u = undershoot, o = overshoot;
+    ouro_maskedclamp(b, w, dark, w, bright, w, &u, 1, &o, 1, dst, w);
+}
+#endif
 MASKEDCLAMP(uint16_t, 16)
 
 static int config_input(AVFilterLink *inlink)
@@ -204,7 +216,11 @@ static int config_input(AVFilterLink *inlink)
     s->overshoot = FFMIN(s->overshoot, (1 << s->depth) - 1);
 
     if (s->depth <= 8)
+#ifdef OURO_LOOPS
+        s->dsp.maskedclamp = maskedclamp_ouro;
+#else
         s->dsp.maskedclamp = maskedclamp8;
+#endif
     else
         s->dsp.maskedclamp = maskedclamp16;
 

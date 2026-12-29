@@ -1,3 +1,17 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include "ouro/pureamplify.h"
+#include <string.h>
+#ifndef OU_MEETS
+#define OU_MEETS
+static inline int ou_meets(const void *a, size_t n, const void *b, size_t m)
+{
+    return (const char *)a < (const char *)b + m && (const char *)b < (const char *)a + n;
+}
+#endif
+#include <fenv.h>
+#endif
 /*
  * Copyright (c) 2018 Paul B Mahol
  *
@@ -94,6 +108,50 @@ typedef struct ThreadData {
     AVFrame **in, *out;
 } ThreadData;
 
+#ifdef OURO_LOOPS
+#define AMPLIFY_SLICE(type, stype, clip)                                                        \
+    const stype limit[2] = { s->llimit, s->hlimit };                                            \
+                                                                                                \
+    for (int p = 0; p < s->nb_planes; p++) {                                                    \
+        const int slice_start = ff_slice_pos(s->height[p], jobnr, nb_jobs);                     \
+        const int slice_end = ff_slice_pos(s->height[p], jobnr + 1, nb_jobs);                   \
+        type *dst = (type *)(out->data[p] + slice_start * out->linesize[p]);                    \
+        ptrdiff_t dst_linesize = out->linesize[p] / sizeof(type);                               \
+                                                                                                \
+        if (!((1 << p) & s->planes)) {                                                          \
+            av_image_copy_plane((uint8_t *)dst, out->linesize[p],                               \
+                                in[radius]->data[p] + slice_start * in[radius]->linesize[p],    \
+                                in[radius]->linesize[p],                                        \
+                                s->linesize[p], slice_end - slice_start);                       \
+            continue;                                                                           \
+        }                                                                                       \
+                                                                                                \
+        for (int y = slice_start; y < slice_end; y++) {                                         \
+            if (sizeof(type)==1 && ou_nearest && nb_inputs==5 && radius==2 && factor==2 && threshold==10 && tolerance==0 && limit[0]>=20 && limit[1]>=20 && s->linesize[p]>0 && s->linesize[p]<=16384) { int ow=(s->linesize[p]); uint8_t ob0[16384]; const uint8_t *oi0=(const uint8_t*)(in[0]->data[p]+y*in[0]->linesize[p]); if (ou_meets(oi0,ow,(uint8_t*)dst,(size_t)(ow)*sizeof(*((uint8_t*)dst)))) oi0=memcpy(ob0,oi0,ow); uint8_t ob1[16384]; const uint8_t *oi1=(const uint8_t*)(in[1]->data[p]+y*in[1]->linesize[p]); if (ou_meets(oi1,ow,(uint8_t*)dst,(size_t)(ow)*sizeof(*((uint8_t*)dst)))) oi1=memcpy(ob1,oi1,ow); uint8_t ob2[16384]; const uint8_t *oi2=(const uint8_t*)(in[2]->data[p]+y*in[2]->linesize[p]); if (ou_meets(oi2,ow,(uint8_t*)dst,(size_t)(ow)*sizeof(*((uint8_t*)dst)))) oi2=memcpy(ob2,oi2,ow); uint8_t ob3[16384]; const uint8_t *oi3=(const uint8_t*)(in[3]->data[p]+y*in[3]->linesize[p]); if (ou_meets(oi3,ow,(uint8_t*)dst,(size_t)(ow)*sizeof(*((uint8_t*)dst)))) oi3=memcpy(ob3,oi3,ow); uint8_t ob4[16384]; const uint8_t *oi4=(const uint8_t*)(in[4]->data[p]+y*in[4]->linesize[p]); if (ou_meets(oi4,ow,(uint8_t*)dst,(size_t)(ow)*sizeof(*((uint8_t*)dst)))) oi4=memcpy(ob4,oi4,ow); pureamplify(oi0,ow,oi1,ow,oi2,ow,oi3,ow,oi4,ow,(uint8_t*)dst,ow); } else for (int x = 0; x < s->linesize[p] / sizeof(type); x++) {                           \
+                stype src = *(type *)(in[radius]->data[p] + y * in[radius]->linesize[p] + x * sizeof(type));\
+                float diff, abs_diff, avg;                                                      \
+                stype sum = 0;                                                                  \
+                                                                                                \
+                for (int i = 0; i < nb_inputs; i++) {                                           \
+                    sum += *(type *)(in[i]->data[p] + y * in[i]->linesize[p] + x * sizeof(type));\
+                }                                                                               \
+                                                                                                \
+                avg = sum * scale;                                                              \
+                diff = src - avg;                                                               \
+                abs_diff = fabsf(diff);                                                         \
+                                                                                                \
+                if (abs_diff < threshold && abs_diff > tolerance) {                             \
+                    float amp = copysignf(fminf(abs_diff * factor, limit[diff >= 0]), diff);    \
+                    dst[x] = clip(src + amp, depth);                                            \
+                } else {                                                                        \
+                    dst[x] = src;                                                               \
+                }                                                                               \
+            }                                                                                   \
+                                                                                                \
+            dst += dst_linesize;                                                                \
+        }                                                                                       \
+    }
+#else
 #define AMPLIFY_SLICE(type, stype, clip)                                                        \
     const stype limit[2] = { s->llimit, s->hlimit };                                            \
                                                                                                 \
@@ -136,6 +194,7 @@ typedef struct ThreadData {
             dst += dst_linesize;                                                                \
         }                                                                                       \
     }
+#endif
 
 #define CLIP8(x, depth) av_clip_uint8(lrintf(x))
 #define CLIP16(x, depth) av_clip_uintp2_c(lrintf(x), depth)
@@ -151,7 +210,11 @@ static int amplify_frame(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs
     const int nb_inputs = s->nb_inputs;
     const float threshold = s->threshold;
     const float tolerance = s->tolerance;
+#ifdef OURO_LOOPS
+    const float scale = 1.f / nb_inputs; const int ou_nearest=fegetround()==FE_TONEAREST;
+#else
     const float scale = 1.f / nb_inputs;
+#endif
     const float factor = s->factor;
     const int depth = s->depth;
 

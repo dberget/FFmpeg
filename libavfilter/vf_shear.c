@@ -1,3 +1,16 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include "ouro/pureshear.h"
+#include <string.h>
+#ifndef OU_MEETS
+#define OU_MEETS
+static inline int ou_meets(const void *a, size_t n, const void *b, size_t m)
+{
+    return (const char *)a < (const char *)b + m && (const char *)b < (const char *)a + n;
+}
+#endif
+#endif
 /*
  * Copyright (c) 2021 Paul B Mahol
  *
@@ -158,6 +171,63 @@ static int filter_slice_nn##name(AVFilterContext *ctx, void *arg, int jobnr, \
 NN(uint8_t, 8)
 NN(uint16_t, 16)
 
+#ifdef OURO_LOOPS
+#define BL(type, name)                                                       \
+static int filter_slice_bl##name(AVFilterContext *ctx, void *arg, int jobnr, \
+                                 int nb_jobs)                                \
+{                                                                            \
+    ThreadData *td = arg;                                                    \
+    AVFrame *in = td->in;                                                    \
+    AVFrame *out = td->out;                                                  \
+    ShearContext *s = ctx->priv;                                             \
+    const int depth = s->depth;                                              \
+    const float shx = s->shx;                                                \
+    const float shy = s->shy;                                                \
+                                                                             \
+    for (int p = 0; p < s->nb_planes; p++) {                                 \
+        const int hsub = (p == 1 || p == 2) ? s->hsub: 1;                    \
+        const int vsub = (p == 1 || p == 2) ? s->vsub: 1;                    \
+        const int width = s->planewidth[p];                                  \
+        const int height = s->planeheight[p];                                \
+        const float wx = vsub * shx * height * 0.5f / hsub;                  \
+        const float wy = hsub * shy * width  * 0.5f / vsub;                  \
+        const int slice_start = ff_slice_pos(height, jobnr, nb_jobs);        \
+        const int slice_end = ff_slice_pos(height, jobnr + 1, nb_jobs);      \
+        const int src_linesize = in->linesize[p] / sizeof(type);             \
+        const int dst_linesize = out->linesize[p] / sizeof(type);            \
+        const type *src = (const type *)in->data[p];                         \
+        type *dst = (type *)out->data[p] + slice_start * dst_linesize;       \
+                                                                             \
+        for (int y = slice_start; y < slice_end; y++) { if(sizeof(type)==1 && shx==0 && shy==0 && width>1 && width<=16385 && height<=16777216) { if(y<height-1) { int ow=(width-1); uint8_t ob0[16384]; const uint8_t *oi0=(const uint8_t*)(src+y*src_linesize); if (ou_meets(oi0,ow,(uint8_t*)dst,(size_t)(ow)*sizeof(*((uint8_t*)dst)))) oi0=memcpy(ob0,oi0,ow); pureshear(oi0,ow,(uint8_t*)dst,ow); } dst+=dst_linesize; continue; }                      \
+            for (int x = 0; x < width; x++) {                                \
+                const float sx = x + vsub * shx * y / hsub - wx;             \
+                const float sy = y + hsub * shy * x / vsub - wy;             \
+                                                                             \
+                if (sx >= 0 && sx < width - 1 &&                             \
+                    sy >= 0 && sy < height - 1) {                            \
+                    float sum = 0.f;                                         \
+                    int ax = floorf(sx);                                     \
+                    int ay = floorf(sy);                                     \
+                    float du = sx - ax;                                      \
+                    float dv = sy - ay;                                      \
+                    int bx = FFMIN(ax + 1, width - 1);                       \
+                    int by = FFMIN(ay + 1, height - 1);                      \
+                                                                             \
+                    sum += (1.f - du) * (1.f - dv) * src[ay * src_linesize + ax];\
+                    sum += (      du) * (1.f - dv) * src[ay * src_linesize + bx];\
+                    sum += (1.f - du) * (      dv) * src[by * src_linesize + ax];\
+                    sum += (      du) * (      dv) * src[by * src_linesize + bx];\
+                    dst[x] = av_clip_uintp2_c(lrintf(sum), depth);           \
+                }                                                            \
+            }                                                                \
+                                                                             \
+            dst += dst_linesize;                                             \
+        }                                                                    \
+    }                                                                        \
+                                                                             \
+    return 0;                                                                \
+}
+#else
 #define BL(type, name)                                                       \
 static int filter_slice_bl##name(AVFilterContext *ctx, void *arg, int jobnr, \
                                  int nb_jobs)                                \
@@ -213,6 +283,7 @@ static int filter_slice_bl##name(AVFilterContext *ctx, void *arg, int jobnr, \
                                                                              \
     return 0;                                                                \
 }
+#endif
 
 BL(uint8_t, 8)
 BL(uint16_t, 16)

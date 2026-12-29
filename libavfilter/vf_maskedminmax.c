@@ -18,6 +18,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include "libavfilter/ouro/ouro.h"
+
 #include "libavutil/imgutils.h"
 #include "libavutil/pixdesc.h"
 #include "libavutil/opt.h"
@@ -25,6 +27,10 @@
 #include "filters.h"
 #include "video.h"
 #include "framesync.h"
+#ifdef OURO_LOOPS
+#include "ouro/ouro_maskedmin.h"
+#include "ouro/ouro_maskedmax.h"
+#endif
 
 #define OFFSET(x) offsetof(MaskedMinMaxContext, x)
 #define FLAGS AV_OPT_FLAG_FILTERING_PARAM|AV_OPT_FLAG_VIDEO_PARAM|AV_OPT_FLAG_RUNTIME_PARAM
@@ -105,6 +111,10 @@ MASKED(min16, uint16_t, <)
 MASKED(max16, uint16_t, >)
 MASKED(min32, float,    <)
 MASKED(max32, float,    >)
+#ifdef OURO_LOOPS
+static void maskedmin_ouro(const uint8_t *s, uint8_t *d, const uint8_t *a, const uint8_t *b, int w) { ouro_maskedmin(s, w, a, w, b, w, d, w); }
+static void maskedmax_ouro(const uint8_t *s, uint8_t *d, const uint8_t *a, const uint8_t *b, int w) { ouro_maskedmax(s, w, a, w, b, w, d, w); }
+#endif
 
 static int config_input(AVFilterLink *inlink)
 {
@@ -128,7 +138,11 @@ static int config_input(AVFilterLink *inlink)
     s->depth = desc->comp[0].depth;
 
     if (desc->comp[0].depth == 8)
+#ifdef OURO_LOOPS
+        s->maskedminmax = s->maskedmin ? maskedmin_ouro : maskedmax_ouro;
+#else
         s->maskedminmax = s->maskedmin ? maskedmin8  : maskedmax8;
+#endif
     else if (desc->comp[0].depth <= 16)
         s->maskedminmax = s->maskedmin ? maskedmin16 : maskedmax16;
     else

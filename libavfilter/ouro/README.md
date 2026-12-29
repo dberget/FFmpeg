@@ -1,0 +1,82 @@
+# Faster loops for the video filters
+
+FFmpeg 9.0.2 with the hot loops of about 50 source files of video filters written again: 45 loops in Ouro, a small language for finding fast programs, the others in C with NEON. Same pictures, less time.
+
+**Only on arm64 Macs.** Everywhere else, and with `--extra-cflags=-DNO_OURO_LOOPS`, FFmpeg's own lines are compiled as they were. No line of FFmpeg was taken out: every change stands between `#ifdef OURO_LOOPS`, which [ouro.h](ouro.h) sets.
+
+- `NAME.S` is the machine code that Ouro made of a loop, `NAME.h` how it is called and what it counts on.
+- The loops take pictures with 8 bits a value. Other depths, and modes that a loop does not know, go through FFmpeg's code.
+
+## Build
+
+As ever: `./configure && make`. Nothing else is needed, the machine code lies here.
+
+## Checked
+
+- 142 settings of the filters on 7 kinds of input, against FFmpeg 9.0.2: the same pictures and messages in all 971 cases that FFmpeg accepts; the other 23 it refuses itself.
+- FFmpeg's own tests, those that need no samples and five for yadif: 2,860 on an arm64 Mac, none failed, with the loops and with `NO_OURO_LOOPS`. On x86-64 Linux with gcc, where none of the loops is compiled: 2,854, none failed.
+- The loops in Ouro ran on rows that end right before a closed page, for every length up to 1200: none touches anything outside of what its caller hands it.
+- Not checked: long runs, other Macs than an M3 Pro.
+
+## Times
+
+Whole runs of `ffmpeg -i clip.mpg -vf FILTER -f null -` on ten seconds of 1080i, Apple M3 Pro, medians of 7 or 15 in turns with FFmpeg 9.0.2 built the same way. Reading the clip is in all of them: with no filter a run takes 110 ms, here 108. The computer did other work at the same time, so take them as about right.
+
+| filter | FFmpeg 9.0.2 | here | times as fast |
+|---|---:|---:|---:|
+| chromanr | 4968 ms | 661 ms | 7.5 |
+| tmedian | 797 ms | 129 ms | 6.2 |
+| amplify | 727 ms | 130 ms | 5.6 |
+| bitplanenoise | 628 ms | 121 ms | 5.2 |
+| dilation | 682 ms | 133 ms | 5.1 |
+| erosion | 701 ms | 138 ms | 5.1 |
+| shear | 546 ms | 119 ms | 4.6 |
+| atadenoise | 777 ms | 185 ms | 4.2 |
+| edgedetect | 4952 ms | 1244 ms | 4.0 |
+| w3fdif | 982 ms | 258 ms | 3.8 |
+| avgblur | 517 ms | 152 ms | 3.4 |
+| yadif | 682 ms | 205 ms | 3.3 |
+| gradfun | 1162 ms | 360 ms | 3.2 |
+| kerndeint | 576 ms | 184 ms | 3.1 |
+| blurdetect | 4608 ms | 1580 ms | 2.9 |
+| colorchannelmixer | 342 ms | 134 ms | 2.6 |
+| tmidequalizer | 1332 ms | 533 ms | 2.5 |
+| normalize | 1756 ms | 759 ms | 2.3 |
+| thistogram | 751 ms | 327 ms | 2.3 |
+| deflate | 257 ms | 113 ms | 2.3 |
+| inflate | 283 ms | 129 ms | 2.2 |
+| entropy | 655 ms | 306 ms | 2.1 |
+| estdif | 8022 ms | 4039 ms | 2.0 |
+| chromakey | 1573 ms | 842 ms | 1.9 |
+| kirsch | 291 ms | 160 ms | 1.8 |
+| tinterlace | 312 ms | 174 ms | 1.8 |
+| dedot | 382 ms | 221 ms | 1.7 |
+| roberts | 240 ms | 142 ms | 1.7 |
+| lenscorrection | 202 ms | 121 ms | 1.7 |
+| histogram | 930 ms | 580 ms | 1.6 |
+| backgroundkey | 200 ms | 131 ms | 1.5 |
+| tmix | 211 ms | 138 ms | 1.5 |
+| siti | 4481 ms | 3022 ms | 1.5 |
+| deflicker | 404 ms | 274 ms | 1.5 |
+| tlut2 | 167 ms | 117 ms | 1.4 |
+| rgbashift | 205 ms | 146 ms | 1.4 |
+| lutrgb | 183 ms | 130 ms | 1.4 |
+| curves | 217 ms | 163 ms | 1.3 |
+| prewitt | 170 ms | 135 ms | 1.3 |
+| sobel | 198 ms | 157 ms | 1.3 |
+| pullup | 188 ms | 150 ms | 1.3 |
+| convolution | 175 ms | 142 ms | 1.2 |
+| chromahold | 146 ms | 118 ms | 1.2 |
+| scharr | 177 ms | 144 ms | 1.2 |
+| lumakey | 156 ms | 130 ms | 1.2 |
+| negate | 138 ms | 116 ms | 1.2 |
+| oscilloscope | 142 ms | 121 ms | 1.2 |
+| limiter | 144 ms | 123 ms | 1.2 |
+| transpose | 162 ms | 138 ms | 1.2 |
+| lutyuv | 140 ms | 123 ms | 1.1 |
+| pixelize | 154 ms | 136 ms | 1.1 |
+| epx | 476 ms | 419 ms | 1.1 |
+| eq | 164 ms | 145 ms | 1.1 |
+| lut | 140 ms | 126 ms | 1.1 |
+
+Under 1.1, so no gain worth the name on this clip: chromashift, hue, freezedetect, lagfun, pixscope, scdet, interlace, boxblur.

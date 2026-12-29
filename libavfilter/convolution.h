@@ -1,3 +1,8 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include <arm_neon.h>
+#endif
 /*
  * Copyright (c) 2012-2013 Oka Motofumi (chikuzen.mo at gmail dot com)
  * Copyright (c) 2015 Paul B Mahol
@@ -89,7 +94,30 @@ static void filter_sobel(uint8_t *dst, int width,
     const uint8_t *c6 = c[6], *c7 = c[7], *c8 = c[8];
     int x;
 
+#ifdef OURO_LOOPS
+    x=0; if (scale==1.f && delta==0.f) for (;x<=width-8;x+=8) {
+uint16x4_t out_low,out_high;
+int16x8_t d8=vreinterpretq_s16_u16(vsubl_u8(vld1_u8(c8+x),vld1_u8(c0+x)));
+int16x8_t d6=vreinterpretq_s16_u16(vsubl_u8(vld1_u8(c6+x),vld1_u8(c2+x)));
+int16x8_t d7=vreinterpretq_s16_u16(vsubl_u8(vld1_u8(c7+x),vld1_u8(c1+x)));
+int16x8_t d5=vreinterpretq_s16_u16(vsubl_u8(vld1_u8(c5+x),vld1_u8(c3+x)));
+int16x8_t u=vaddq_s16(d8,d6), v=vsubq_s16(d8,d6);
+u=vmlaq_n_s16(u,d7,2); v=vmlaq_n_s16(v,d5,2);
+{
+int16x4_t u0=vget_low_s16(u);
+int16x4_t v0=vget_low_s16(v);
+float32x4_t mag=vcvtq_f32_s32(vmlal_s16(vmull_s16(u0,u0),v0,v0));
+out_low=vqmovn_u32(vcvtq_u32_f32(vsqrtq_f32(mag))); }
+{
+int16x4_t u0=vget_high_s16(u);
+int16x4_t v0=vget_high_s16(v);
+float32x4_t mag=vcvtq_f32_s32(vmlal_s16(vmull_s16(u0,u0),v0,v0));
+out_high=vqmovn_u32(vcvtq_u32_f32(vsqrtq_f32(mag))); }
+vst1_u8(dst+x,vqmovn_u16(vcombine_u16(out_low,out_high))); }
+for (; x < width; x++) {
+#else
     for (x = 0; x < width; x++) {
+#endif
         float suma = c0[x] * -1 + c1[x] * -2 + c2[x] * -1 +
                      c6[x] *  1 + c7[x] *  2 + c8[x] *  1;
         float sumb = c0[x] * -1 + c2[x] *  1 + c3[x] * -2 +

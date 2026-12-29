@@ -18,6 +18,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include "libavfilter/ouro/ouro.h"
+
 /*
  * Normalize RGB video (aka histogram stretching, contrast stretching).
  * See: https://en.wikipedia.org/wiki/Normalization_(image_processing)
@@ -80,6 +82,9 @@
 #include "drawutils.h"
 #include "filters.h"
 #include "video.h"
+#ifdef OURO_LOOPS
+#include "ouro/ouro_normalize.h"
+#endif
 
 typedef struct NormalizeHistory {
     uint16_t *history;      // History entries.
@@ -138,6 +143,18 @@ AVFILTER_DEFINE_CLASS(normalize);
 
 static void find_min_max(NormalizeContext *s, AVFrame *in, NormalizeLocal min[3], NormalizeLocal max[3])
 {
+#ifdef OURO_LOOPS
+    if (s->step == 3) {
+        uint8_t lo[3] = { 255, 255, 255 }, hi[3] = { 0 };
+        for (int y = 0; y < in->height; y++) {
+            uint8_t a[3], b[3];
+            ouro_normalize(in->data[0] + y * in->linesize[0], 3 * in->width, a, 3, b, 3);
+            for (int c = 0; c < 3; c++) { lo[c] = FFMIN(lo[c], a[c]); hi[c] = FFMAX(hi[c], b[c]); }
+        }
+        for (int c = 0; c < 3; c++) { min[c].in = lo[s->co[c]]; max[c].in = hi[s->co[c]]; }
+        return;
+    }
+#endif
     for (int c = 0; c < 3; c++)
         min[c].in = max[c].in = in->data[0][s->co[c]];
     for (int y = 0; y < in->height; y++) {

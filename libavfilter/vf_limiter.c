@@ -1,3 +1,16 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include "ouro/purelimiter.h"
+#include <string.h>
+#ifndef OU_MEETS
+#define OU_MEETS
+static inline int ou_meets(const void *a, size_t n, const void *b, size_t m)
+{
+    return (const char *)a < (const char *)b + m && (const char *)b < (const char *)a + n;
+}
+#endif
+#endif
 /*
  * This file is part of FFmpeg.
  *
@@ -87,6 +100,28 @@ static const enum AVPixelFormat pix_fmts[] = {
     AV_PIX_FMT_NONE
 };
 
+#ifdef OURO_LOOPS
+#define LIMITER(n, type)                                        \
+static void limiter##n(const uint8_t *ssrc, uint8_t *ddst,      \
+                       ptrdiff_t slinesize, ptrdiff_t dlinesize,\
+                       int w, int h, int min, int max)          \
+{                                                               \
+    const type *src = (const type *)ssrc;                       \
+    type *dst = (type *)ddst;                                   \
+                                                                \
+    dlinesize /= sizeof(type);                                  \
+    slinesize /= sizeof(type);                                  \
+                                                                \
+    for (int y = 0; y < h; y++) { if(sizeof(type)==1 && w>0 && w<=16384 && min==0 && max>=255) { int ow=(w); uint8_t ob0[16384]; const uint8_t *oi0=(const uint8_t*)(src); if (ou_meets(oi0,ow,(uint8_t*)dst,(size_t)(ow)*sizeof(*((uint8_t*)dst)))) oi0=memcpy(ob0,oi0,ow); purelimiter(oi0,ow,(uint8_t*)dst,ow); } else                                \
+        for (int x = 0; x < w; x++) {                           \
+            dst[x] = av_clip(src[x], min, max);                 \
+        }                                                       \
+                                                                \
+        dst += dlinesize;                                       \
+        src += slinesize;                                       \
+    }                                                           \
+}
+#else
 #define LIMITER(n, type)                                        \
 static void limiter##n(const uint8_t *ssrc, uint8_t *ddst,      \
                        ptrdiff_t slinesize, ptrdiff_t dlinesize,\
@@ -107,6 +142,7 @@ static void limiter##n(const uint8_t *ssrc, uint8_t *ddst,      \
         src += slinesize;                                       \
     }                                                           \
 }
+#endif
 
 LIMITER(8,  uint8_t)
 LIMITER(16, uint16_t)

@@ -1,3 +1,8 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include <arm_neon.h>
+#endif
 /*
  * Copyright (c) 2013 Paul B Mahol
  *
@@ -260,6 +265,38 @@ static int filter_slice_rgba(AVFilterContext *ctx, void *arg, int jobnr, int nb_
 
 static int filter_slice_rgb24(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
 {
+#ifdef OURO_LOOPS
+    ColorChannelMixerContext *s=ctx->priv;
+    ThreadData *td=arg;
+    AVFrame *out=td->out, *in=td->in;
+    int r=s->rgba_map[R],g=s->rgba_map[G],b=s->rgba_map[B];
+    unsigned bad=0;
+    for (unsigned i=0;i<256;i++) {
+        int t=(i>>1)+((i&3)==3);
+        bad|=(s->lut[R][R][i]^t)|(s->lut[R][G][i]^t)|s->lut[R][B][i];
+        bad|=s->lut[G][R][i]|(s->lut[G][G][i]^i)|s->lut[G][B][i];
+        bad|=s->lut[B][R][i]|s->lut[B][G][i]|(s->lut[B][B][i]^i);
+    }
+    if (!bad) {
+        for (int y=ff_slice_pos(out->height,jobnr,nb_jobs);y<ff_slice_pos(out->height,jobnr+1,nb_jobs);y++) {
+            const uint8_t *p=in->data[0]+y*in->linesize[0];
+            uint8_t *q=out->data[0]+y*out->linesize[0];
+            int x=0;
+            for (;x<=out->width-16;x+=16) {
+                uint8x16x3_t v=vld3q_u8(p+3*x);
+                uint8x16_t mask=vdupq_n_u8(3);
+                uint8x16_t a=vsubq_u8(vshrq_n_u8(v.val[r],1),vceqq_u8(vandq_u8(v.val[r],mask),mask));
+                uint8x16_t c=vsubq_u8(vshrq_n_u8(v.val[g],1),vceqq_u8(vandq_u8(v.val[g],mask),mask));
+                v.val[r]=vqaddq_u8(a,c); vst3q_u8(q+3*x,v);
+            }
+            for (;x<out->width;x++) {
+                q[3*x+r]=av_clip_uint8(s->lut[R][R][p[3*x+r]]+s->lut[R][G][p[3*x+g]]);
+                q[3*x+g]=p[3*x+g]; q[3*x+b]=p[3*x+b];
+            }
+        }
+        return 0;
+    }
+#endif
     return filter_slice_rgba_packed_8(ctx, arg, jobnr, nb_jobs, 0, 3, 0, 8);
 }
 

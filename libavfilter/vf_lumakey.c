@@ -1,3 +1,16 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include "ouro/purelumakey.h"
+#include <string.h>
+#ifndef OU_MEETS
+#define OU_MEETS
+static inline int ou_meets(const void *a, size_t n, const void *b, size_t m)
+{
+    return (const char *)a < (const char *)b + m && (const char *)b < (const char *)a + n;
+}
+#endif
+#endif
 /*
  * Copyright (c) 2017 Paul B Mahol
  *
@@ -53,7 +66,11 @@ static int do_lumakey_slice8(AVFilterContext *ctx, void *arg, int jobnr, int nb_
     int x, y;
 
     for (y = slice_start; y < slice_end; y++) {
+#ifdef OURO_LOOPS
+        if (so==0 && frame->width>0 && frame->width<=16384) { int ow=(frame->width); uint8_t ob0[16384]; const uint8_t *oi0=(const uint8_t*)(luma); if (ou_meets(oi0,ow,alpha,(size_t)(ow)*sizeof(*(alpha)))) oi0=memcpy(ob0,oi0,ow); uint8_t ob1[16384]; const uint8_t *oi1=(const uint8_t*)(alpha); if (ou_meets(oi1,ow,alpha,(size_t)(ow)*sizeof(*(alpha)))) oi1=memcpy(ob1,oi1,ow); int32_t oc[]={b,w}; purelumakey(oi0,ow,oi1,ow,oc,2,alpha,ow); } else for (x = 0; x < frame->width; x++) {
+#else
         for (x = 0; x < frame->width; x++) {
+#endif
             if (luma[x] >= b && luma[x] <= w) {
                 alpha[x] = 0;
             } else if (luma[x] > b - so && luma[x] < w + so) {

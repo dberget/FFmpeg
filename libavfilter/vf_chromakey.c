@@ -1,3 +1,17 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include "ouro/purechromahold.h"
+#include <string.h>
+#ifndef OU_MEETS
+#define OU_MEETS
+static inline int ou_meets(const void *a, size_t n, const void *b, size_t m)
+{
+    return (const char *)a < (const char *)b + m && (const char *)b < (const char *)a + n;
+}
+#endif
+#include <arm_neon.h>
+#endif
 /*
  * Copyright (c) 2015 Timo Rothenpieler <timo@rothenpieler.org>
  *
@@ -128,7 +142,34 @@ static int do_chromakey_slice(AVFilterContext *avctx, void *arg, int jobnr, int 
     memset(v, ctx->chromakey_uv[1], sizeof(v));
 
     for (y = slice_start; y < slice_end; ++y) {
+#ifdef OURO_LOOPS
+        for (x = 0; x < frame->width; ++x) {if (ctx->hsub_log2==1 && ctx->vsub_log2==1 && y>0 && y<frame->height-1
+                    && x>0 && x<frame->width-2) {
+                uint8_t *out=frame->data[3]+frame->linesize[3]*y+x;
+                double d[2][2], diff=0.0;
+                for (int j=0;j<2;j++) for (int i=0;i<2;i++) {
+                    int row=((y-1)>>1)+j, col=((x-1)>>1)+i;
+                    int du=frame->data[1][frame->linesize[1]*row+col]-ctx->chromakey_uv[0];
+                    int dv=frame->data[2][frame->linesize[2]*row+col]-ctx->chromakey_uv[1];
+                    d[j][i]=sqrt((du*du+dv*dv)/(255.0*255.0*2));
+                }
+                for (int j=0;j<3;j++) {
+                    int k=j==0 ? 0 : j==1 ? !(y&1) : 1;
+                    diff+=d[k][0]; diff+=d[k][!(x&1)]; diff+=d[k][1];
+                }
+                diff /= 9.0;
+
+    if (ctx->blend > 0.0001) {
+        *out = av_clipd((diff - ctx->similarity) / ctx->blend, 0.0, 1.0) * 255.0;
+    } else {
+        *out = (diff > ctx->similarity) ? 255 : 0;
+    }
+
+                continue;
+            }
+#else
         for (x = 0; x < frame->width; ++x) {
+#endif
             for (yo = 0; yo < 3; ++yo) {
                 for (xo = 0; xo < 3; ++xo) {
                     get_pixel_uv(frame, ctx->hsub_log2, ctx->vsub_log2, x + xo - 1, y + yo - 1, &u[yo * 3 + xo], &v[yo * 3 + xo]);
@@ -186,7 +227,11 @@ static int do_chromahold_slice(AVFilterContext *avctx, void *arg, int jobnr, int
     int x, y, alpha;
 
     for (y = slice_start; y < slice_end; ++y) {
+#ifdef OURO_LOOPS
+        if (ctx->blend<=0.0001 && (frame->width >> ctx->hsub_log2)>0 && (frame->width >> ctx->hsub_log2)<=16384) { double os=ctx->similarity; int64_t oc[3]={ctx->chromakey_uv[0],ctx->chromakey_uv[1]}; memcpy(oc+2,&os,8); int ow=((frame->width >> ctx->hsub_log2)); uint8_t ob0[16384]; const uint8_t *oi0=(const uint8_t*)(frame->data[1]+frame->linesize[1]*y); if (ou_meets(oi0,ow,oc,(size_t)(3)*sizeof(*(oc))) || ou_meets(oi0,ow,frame->data[1]+frame->linesize[1]*y,(size_t)(ow)*sizeof(*(frame->data[1]+frame->linesize[1]*y))) || ou_meets(oi0,ow,frame->data[2]+frame->linesize[2]*y,(size_t)(ow)*sizeof(*(frame->data[2]+frame->linesize[2]*y)))) oi0=memcpy(ob0,oi0,ow); uint8_t ob1[16384]; const uint8_t *oi1=(const uint8_t*)(frame->data[2]+frame->linesize[2]*y); if (ou_meets(oi1,ow,oc,(size_t)(3)*sizeof(*(oc))) || ou_meets(oi1,ow,frame->data[1]+frame->linesize[1]*y,(size_t)(ow)*sizeof(*(frame->data[1]+frame->linesize[1]*y))) || ou_meets(oi1,ow,frame->data[2]+frame->linesize[2]*y,(size_t)(ow)*sizeof(*(frame->data[2]+frame->linesize[2]*y)))) oi1=memcpy(ob1,oi1,ow); purechromahold(oi0,ow,oi1,ow,oc,3,frame->data[1]+frame->linesize[1]*y,ow,frame->data[2]+frame->linesize[2]*y,ow); } else for (x = 0; x < frame->width >> ctx->hsub_log2; ++x) {
+#else
         for (x = 0; x < frame->width >> ctx->hsub_log2; ++x) {
+#endif
             int u = frame->data[1][frame->linesize[1] * y + x];
             int v = frame->data[2][frame->linesize[2] * y + x];
             double diff;

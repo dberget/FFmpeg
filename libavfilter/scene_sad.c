@@ -16,12 +16,17 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include "libavfilter/ouro/ouro.h"
+
 /**
  * @file
  * Scene SAD functions
  */
 
 #include "scene_sad.h"
+#ifdef OURO_LOOPS
+#include "ouro/ouro_scene_sad.h"
+#endif
 
 void ff_scene_sad16_c(SCENE_SAD_PARAMS)
 {
@@ -44,6 +49,12 @@ void ff_scene_sad16_c(SCENE_SAD_PARAMS)
 
 void ff_scene_sad_c(SCENE_SAD_PARAMS)
 {
+#ifdef OURO_LOOPS
+    uint64_t all = 0;
+    for (ptrdiff_t k = 0; k < height; k++, src1 += stride1, src2 += stride2) { int64_t one = 0; ouro_scene_sad(src1, width, src2, width, &one, 1); all += one; }
+    *sum = all;
+    return;
+#endif
     uint64_t sad = 0;
     int x, y;
 

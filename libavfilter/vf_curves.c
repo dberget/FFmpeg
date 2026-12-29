@@ -1,3 +1,8 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include <arm_neon.h>
+#endif
 /*
  * Copyright (c) 2013 Clément Bœsch
  *
@@ -777,8 +782,46 @@ static int filter_slice_packed(AVFilterContext *ctx, void *arg, int jobnr, int n
         uint8_t       *dst = out->data[0] + slice_start * out->linesize[0];
         const uint8_t *src =  in->data[0] + slice_start *  in->linesize[0];
 
+#ifdef OURO_LOOPS
+        uint8x16x4_t tabs[3][4];
+        const int channels[3]={r,g,b};
+        for (int k=0;k<3;k++)
+            for (int j=0;j<4;j++)
+                for (int i=0;i<4;i++) {
+                    const uint16_t *p=curves->graph[k]+64*j+16*i;
+                    tabs[k][j].val[i]=vcombine_u8(vmovn_u16(vld1q_u16(p)),vmovn_u16(vld1q_u16(p+8)));
+                }
+#endif
         for (y = slice_start; y < slice_end; y++) {
+#ifdef OURO_LOOPS
+            x=0;if (step==3) for (;x<=(in->width-16)*3;x+=16*3) {
+            uint8x16x3_t v=vld3q_u8(src+x);
+            for (int k=0;k<3;k++) {
+                uint8x16_t q=v.val[channels[k]], y=vqtbl4q_u8(tabs[k][0],q);
+                for (int j=1;j<4;j++) {
+                    q=vsubq_u8(q,vdupq_n_u8(64));
+                    y=vqtbx4q_u8(y,tabs[k][j],q);
+                }
+                v.val[channels[k]]=y;
+            }
+            vst3q_u8(dst+x,v);
+        }
+if (step==4) for (;x<=(in->width-16)*4;x+=16*4) {
+            uint8x16x4_t v=vld4q_u8(src+x);
+            for (int k=0;k<3;k++) {
+                uint8x16_t q=v.val[channels[k]], y=vqtbl4q_u8(tabs[k][0],q);
+                for (int j=1;j<4;j++) {
+                    q=vsubq_u8(q,vdupq_n_u8(64));
+                    y=vqtbx4q_u8(y,tabs[k][j],q);
+                }
+                v.val[channels[k]]=y;
+            }
+            vst4q_u8(dst+x,v);
+        }
+for (; x < in->width * step; x += step) {
+#else
             for (x = 0; x < in->width * step; x += step) {
+#endif
                 dst[x + r] = curves->graph[R][src[x + r]];
                 dst[x + g] = curves->graph[G][src[x + g]];
                 dst[x + b] = curves->graph[B][src[x + b]];

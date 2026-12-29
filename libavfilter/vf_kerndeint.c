@@ -1,3 +1,16 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include "ouro/purekerndeint.h"
+#include <string.h>
+#ifndef OU_MEETS
+#define OU_MEETS
+static inline int ou_meets(const void *a, size_t n, const void *b, size_t m)
+{
+    return (const char *)a < (const char *)b + m && (const char *)b < (const char *)a + n;
+}
+#endif
+#endif
 /*
  * Copyright (c) 2012 Jeremy Tran
  * Copyright (c) 2004 Tobias Diedrich
@@ -198,7 +211,11 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *inpic)
         dstp   = dstp_saved + 5 * dst_linesize - (1 - order) * dst_linesize;
 
         for (y = 5 - (1 - order); y <= h - 5 - (1 - order); y += 2) {
+#ifdef OURO_LOOPS
+            if (!map && !sharp && !is_packed_rgb && inlink->format!=AV_PIX_FMT_YUYV422 && bwidth>0 && bwidth<=16384) { int ow=(bwidth); uint8_t ob0[16384]; const uint8_t *oi0=(const uint8_t*)(srcp); if (ou_meets(oi0,ow,dstp,(size_t)(ow)*sizeof(*(dstp)))) oi0=memcpy(ob0,oi0,ow); uint8_t ob1[16384]; const uint8_t *oi1=(const uint8_t*)(srcpp); if (ou_meets(oi1,ow,dstp,(size_t)(ow)*sizeof(*(dstp)))) oi1=memcpy(ob1,oi1,ow); uint8_t ob2[16384]; const uint8_t *oi2=(const uint8_t*)(srcpn); if (ou_meets(oi2,ow,dstp,(size_t)(ow)*sizeof(*(dstp)))) oi2=memcpy(ob2,oi2,ow); uint8_t ob3[16384]; const uint8_t *oi3=(const uint8_t*)(srcppp); if (ou_meets(oi3,ow,dstp,(size_t)(ow)*sizeof(*(dstp)))) oi3=memcpy(ob3,oi3,ow); uint8_t ob4[16384]; const uint8_t *oi4=(const uint8_t*)(srcpnn); if (ou_meets(oi4,ow,dstp,(size_t)(ow)*sizeof(*(dstp)))) oi4=memcpy(ob4,oi4,ow); uint8_t ob5[16384]; const uint8_t *oi5=(const uint8_t*)(prvp); if (ou_meets(oi5,ow,dstp,(size_t)(ow)*sizeof(*(dstp)))) oi5=memcpy(ob5,oi5,ow); uint8_t ob6[16384]; const uint8_t *oi6=(const uint8_t*)(prvpp); if (ou_meets(oi6,ow,dstp,(size_t)(ow)*sizeof(*(dstp)))) oi6=memcpy(ob6,oi6,ow); uint8_t ob7[16384]; const uint8_t *oi7=(const uint8_t*)(prvpn); if (ou_meets(oi7,ow,dstp,(size_t)(ow)*sizeof(*(dstp)))) oi7=memcpy(ob7,oi7,ow); uint8_t ob8[16384]; const uint8_t *oi8=(const uint8_t*)(prvppp); if (ou_meets(oi8,ow,dstp,(size_t)(ow)*sizeof(*(dstp)))) oi8=memcpy(ob8,oi8,ow); uint8_t ob9[16384]; const uint8_t *oi9=(const uint8_t*)(prvpnn); if (ou_meets(oi9,ow,dstp,(size_t)(ow)*sizeof(*(dstp)))) oi9=memcpy(ob9,oi9,ow); int32_t oc[]={(n==0 || thresh==0)?-1:thresh,plane==0?235:240,twoway}; purekerndeint(oi0,ow,oi1,ow,oi2,ow,oi3,ow,oi4,ow,oi5,ow,oi6,ow,oi7,ow,oi8,ow,oi9,ow,oc,3,dstp,ow); } else for (x = 0; x < bwidth; x++) {
+#else
             for (x = 0; x < bwidth; x++) {
+#endif
                 if (thresh == 0 || n == 0 ||
                     (abs((int)prvp[x]  - (int)srcp[x])  > thresh) ||
                     (abs((int)prvpp[x] - (int)srcpp[x]) > thresh) ||

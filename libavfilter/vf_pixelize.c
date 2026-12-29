@@ -1,3 +1,8 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include <arm_neon.h>
+#endif
 /*
  * Copyright (c) 2022 Paul B Mahol
  *
@@ -90,6 +95,35 @@ typedef struct ThreadData {
     AVFrame *in, *out;
 } ThreadData;
 
+#ifdef OURO_LOOPS
+#define PIXELIZE_AVG(name, type, stype) \
+static int pixelize_avg##name(const uint8_t *ssrc, uint8_t *ddst, \
+                              ptrdiff_t src_linesize, ptrdiff_t dst_linesize, \
+                              int w, int h)       \
+{                                                 \
+    const type *src = (const type *)ssrc;         \
+    type *dst = (type *)ddst;                     \
+    stype sum = 0;if (sizeof(type)==1 && (w==8 || w==16) && h>0 && h<=128) {             for (int i=0;i<h;i++) {                 const uint8_t *p=ssrc+i*src_linesize;                 sum+=w==8 ? vaddlv_u8(vld1_u8(p)) : vaddlvq_u8(vld1q_u8(p));             }             for (int i=0;i<h;i++) memset(ddst+i*dst_linesize,sum/(w*h),w);             return 0;         }                                \
+    type fill;                                    \
+    for (int y = 0; y < h; y++) {                 \
+        for (int x = 0; x < w; x++)               \
+            sum += src[x];                        \
+                                                  \
+        src += src_linesize / sizeof(type);       \
+    }                                             \
+                                                  \
+    fill = sum / (w * h);                         \
+                                                  \
+    for (int y = 0; y < h; y++) {                 \
+        for (int x = 0; x < w; x++)               \
+            dst[x] = fill;                        \
+                                                  \
+        dst += dst_linesize / sizeof(type);       \
+    }                                             \
+                                                  \
+    return 0;                                     \
+}
+#else
 #define PIXELIZE_AVG(name, type, stype) \
 static int pixelize_avg##name(const uint8_t *ssrc, uint8_t *ddst, \
                               ptrdiff_t src_linesize, ptrdiff_t dst_linesize, \
@@ -117,6 +151,7 @@ static int pixelize_avg##name(const uint8_t *ssrc, uint8_t *ddst, \
                                                   \
     return 0;                                     \
 }
+#endif
 
 #define PIXELIZE_MIN(name, type, stype) \
 static int pixelize_min##name(const uint8_t *ssrc, uint8_t *ddst, \

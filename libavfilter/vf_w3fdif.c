@@ -1,3 +1,19 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include "ouro/purecomplexhigh.h"
+#include "ouro/purecomplexlow.h"
+#include "ouro/puresimplehigh.h"
+#include "ouro/puresimplelow.h"
+#include <string.h>
+#ifndef OU_MEETS
+#define OU_MEETS
+static inline int ou_meets(const void *a, size_t n, const void *b, size_t m)
+{
+    return (const char *)a < (const char *)b + m && (const char *)b < (const char *)a + n;
+}
+#endif
+#endif
 /*
  * Copyright (C) 2012 British Broadcasting Corporation, All Rights Reserved
  * Author of de-interlace algorithm: Jim Easterbrook for BBC R&D
@@ -105,7 +121,11 @@ static void filter_simple_low(int32_t *work_line,
 {
     int i;
 
+#ifdef OURO_LOOPS
+    if (linesize>0 && linesize<=16384) { int ow=(linesize); uint8_t ob0[16384]; const uint8_t *oi0=(const uint8_t*)(in_lines_cur[0]); if (ou_meets(oi0,ow,coef,(size_t)(2)*sizeof(*(coef))) || ou_meets(oi0,ow,work_line,(size_t)(ow)*sizeof(*(work_line)))) oi0=memcpy(ob0,oi0,ow); uint8_t ob1[16384]; const uint8_t *oi1=(const uint8_t*)(in_lines_cur[1]); if (ou_meets(oi1,ow,coef,(size_t)(2)*sizeof(*(coef))) || ou_meets(oi1,ow,work_line,(size_t)(ow)*sizeof(*(work_line)))) oi1=memcpy(ob1,oi1,ow); puresimplelow(oi0,ow,oi1,ow,coef,2,work_line,ow); return; } for (i = 0; i < linesize; i++) {
+#else
     for (i = 0; i < linesize; i++) {
+#endif
         *work_line    = *in_lines_cur[0]++ * coef[0];
         *work_line++ += *in_lines_cur[1]++ * coef[1];
     }
@@ -117,7 +137,11 @@ static void filter_complex_low(int32_t *work_line,
 {
     int i;
 
+#ifdef OURO_LOOPS
+    if (linesize>0 && linesize<=16384) { int ow=(linesize); uint8_t ob0[16384]; const uint8_t *oi0=(const uint8_t*)(in_lines_cur[0]); if (ou_meets(oi0,ow,coef,(size_t)(4)*sizeof(*(coef))) || ou_meets(oi0,ow,work_line,(size_t)(ow)*sizeof(*(work_line)))) oi0=memcpy(ob0,oi0,ow); uint8_t ob1[16384]; const uint8_t *oi1=(const uint8_t*)(in_lines_cur[1]); if (ou_meets(oi1,ow,coef,(size_t)(4)*sizeof(*(coef))) || ou_meets(oi1,ow,work_line,(size_t)(ow)*sizeof(*(work_line)))) oi1=memcpy(ob1,oi1,ow); uint8_t ob2[16384]; const uint8_t *oi2=(const uint8_t*)(in_lines_cur[2]); if (ou_meets(oi2,ow,coef,(size_t)(4)*sizeof(*(coef))) || ou_meets(oi2,ow,work_line,(size_t)(ow)*sizeof(*(work_line)))) oi2=memcpy(ob2,oi2,ow); uint8_t ob3[16384]; const uint8_t *oi3=(const uint8_t*)(in_lines_cur[3]); if (ou_meets(oi3,ow,coef,(size_t)(4)*sizeof(*(coef))) || ou_meets(oi3,ow,work_line,(size_t)(ow)*sizeof(*(work_line)))) oi3=memcpy(ob3,oi3,ow); purecomplexlow(oi0,ow,oi1,ow,oi2,ow,oi3,ow,coef,4,work_line,ow); return; } for (i = 0; i < linesize; i++) {
+#else
     for (i = 0; i < linesize; i++) {
+#endif
         *work_line    = *in_lines_cur[0]++ * coef[0];
         *work_line   += *in_lines_cur[1]++ * coef[1];
         *work_line   += *in_lines_cur[2]++ * coef[2];
@@ -132,7 +156,11 @@ static void filter_simple_high(int32_t *work_line,
 {
     int i;
 
+#ifdef OURO_LOOPS
+    if (linesize>0 && linesize<=16384) { int32_t before[16384+32]; memcpy(before,work_line,linesize*sizeof(*before)); memset(before+linesize,0,128); int ow=(linesize); uint8_t ob0[16384]; const uint8_t *oi0=(const uint8_t*)(in_lines_cur[0]); if (ou_meets(oi0,ow,coef,(size_t)(3)*sizeof(*(coef))) || ou_meets(oi0,ow,before,(size_t)(ow)*sizeof(*(before))) || ou_meets(oi0,ow,work_line,(size_t)(ow)*sizeof(*(work_line)))) oi0=memcpy(ob0,oi0,ow); uint8_t ob1[16384]; const uint8_t *oi1=(const uint8_t*)(in_lines_adj[0]); if (ou_meets(oi1,ow,coef,(size_t)(3)*sizeof(*(coef))) || ou_meets(oi1,ow,before,(size_t)(ow)*sizeof(*(before))) || ou_meets(oi1,ow,work_line,(size_t)(ow)*sizeof(*(work_line)))) oi1=memcpy(ob1,oi1,ow); uint8_t ob2[16384]; const uint8_t *oi2=(const uint8_t*)(in_lines_cur[1]); if (ou_meets(oi2,ow,coef,(size_t)(3)*sizeof(*(coef))) || ou_meets(oi2,ow,before,(size_t)(ow)*sizeof(*(before))) || ou_meets(oi2,ow,work_line,(size_t)(ow)*sizeof(*(work_line)))) oi2=memcpy(ob2,oi2,ow); uint8_t ob3[16384]; const uint8_t *oi3=(const uint8_t*)(in_lines_adj[1]); if (ou_meets(oi3,ow,coef,(size_t)(3)*sizeof(*(coef))) || ou_meets(oi3,ow,before,(size_t)(ow)*sizeof(*(before))) || ou_meets(oi3,ow,work_line,(size_t)(ow)*sizeof(*(work_line)))) oi3=memcpy(ob3,oi3,ow); uint8_t ob4[16384]; const uint8_t *oi4=(const uint8_t*)(in_lines_cur[2]); if (ou_meets(oi4,ow,coef,(size_t)(3)*sizeof(*(coef))) || ou_meets(oi4,ow,before,(size_t)(ow)*sizeof(*(before))) || ou_meets(oi4,ow,work_line,(size_t)(ow)*sizeof(*(work_line)))) oi4=memcpy(ob4,oi4,ow); uint8_t ob5[16384]; const uint8_t *oi5=(const uint8_t*)(in_lines_adj[2]); if (ou_meets(oi5,ow,coef,(size_t)(3)*sizeof(*(coef))) || ou_meets(oi5,ow,before,(size_t)(ow)*sizeof(*(before))) || ou_meets(oi5,ow,work_line,(size_t)(ow)*sizeof(*(work_line)))) oi5=memcpy(ob5,oi5,ow); puresimplehigh(oi0,ow,oi1,ow,oi2,ow,oi3,ow,oi4,ow,oi5,ow,coef,3,before,ow,work_line,ow); return; } for (i = 0; i < linesize; i++) {
+#else
     for (i = 0; i < linesize; i++) {
+#endif
         *work_line   += *in_lines_cur[0]++ * coef[0];
         *work_line   += *in_lines_adj[0]++ * coef[0];
         *work_line   += *in_lines_cur[1]++ * coef[1];
@@ -149,7 +177,11 @@ static void filter_complex_high(int32_t *work_line,
 {
     int i;
 
+#ifdef OURO_LOOPS
+    if (linesize>0 && linesize<=16384) { int32_t before[16384+32]; memcpy(before,work_line,linesize*sizeof(*before)); memset(before+linesize,0,128); int ow=(linesize); uint8_t ob0[16384]; const uint8_t *oi0=(const uint8_t*)(in_lines_cur[0]); if (ou_meets(oi0,ow,coef,(size_t)(5)*sizeof(*(coef))) || ou_meets(oi0,ow,before,(size_t)(ow)*sizeof(*(before))) || ou_meets(oi0,ow,work_line,(size_t)(ow)*sizeof(*(work_line)))) oi0=memcpy(ob0,oi0,ow); uint8_t ob1[16384]; const uint8_t *oi1=(const uint8_t*)(in_lines_adj[0]); if (ou_meets(oi1,ow,coef,(size_t)(5)*sizeof(*(coef))) || ou_meets(oi1,ow,before,(size_t)(ow)*sizeof(*(before))) || ou_meets(oi1,ow,work_line,(size_t)(ow)*sizeof(*(work_line)))) oi1=memcpy(ob1,oi1,ow); uint8_t ob2[16384]; const uint8_t *oi2=(const uint8_t*)(in_lines_cur[1]); if (ou_meets(oi2,ow,coef,(size_t)(5)*sizeof(*(coef))) || ou_meets(oi2,ow,before,(size_t)(ow)*sizeof(*(before))) || ou_meets(oi2,ow,work_line,(size_t)(ow)*sizeof(*(work_line)))) oi2=memcpy(ob2,oi2,ow); uint8_t ob3[16384]; const uint8_t *oi3=(const uint8_t*)(in_lines_adj[1]); if (ou_meets(oi3,ow,coef,(size_t)(5)*sizeof(*(coef))) || ou_meets(oi3,ow,before,(size_t)(ow)*sizeof(*(before))) || ou_meets(oi3,ow,work_line,(size_t)(ow)*sizeof(*(work_line)))) oi3=memcpy(ob3,oi3,ow); uint8_t ob4[16384]; const uint8_t *oi4=(const uint8_t*)(in_lines_cur[2]); if (ou_meets(oi4,ow,coef,(size_t)(5)*sizeof(*(coef))) || ou_meets(oi4,ow,before,(size_t)(ow)*sizeof(*(before))) || ou_meets(oi4,ow,work_line,(size_t)(ow)*sizeof(*(work_line)))) oi4=memcpy(ob4,oi4,ow); uint8_t ob5[16384]; const uint8_t *oi5=(const uint8_t*)(in_lines_adj[2]); if (ou_meets(oi5,ow,coef,(size_t)(5)*sizeof(*(coef))) || ou_meets(oi5,ow,before,(size_t)(ow)*sizeof(*(before))) || ou_meets(oi5,ow,work_line,(size_t)(ow)*sizeof(*(work_line)))) oi5=memcpy(ob5,oi5,ow); uint8_t ob6[16384]; const uint8_t *oi6=(const uint8_t*)(in_lines_cur[3]); if (ou_meets(oi6,ow,coef,(size_t)(5)*sizeof(*(coef))) || ou_meets(oi6,ow,before,(size_t)(ow)*sizeof(*(before))) || ou_meets(oi6,ow,work_line,(size_t)(ow)*sizeof(*(work_line)))) oi6=memcpy(ob6,oi6,ow); uint8_t ob7[16384]; const uint8_t *oi7=(const uint8_t*)(in_lines_adj[3]); if (ou_meets(oi7,ow,coef,(size_t)(5)*sizeof(*(coef))) || ou_meets(oi7,ow,before,(size_t)(ow)*sizeof(*(before))) || ou_meets(oi7,ow,work_line,(size_t)(ow)*sizeof(*(work_line)))) oi7=memcpy(ob7,oi7,ow); uint8_t ob8[16384]; const uint8_t *oi8=(const uint8_t*)(in_lines_cur[4]); if (ou_meets(oi8,ow,coef,(size_t)(5)*sizeof(*(coef))) || ou_meets(oi8,ow,before,(size_t)(ow)*sizeof(*(before))) || ou_meets(oi8,ow,work_line,(size_t)(ow)*sizeof(*(work_line)))) oi8=memcpy(ob8,oi8,ow); uint8_t ob9[16384]; const uint8_t *oi9=(const uint8_t*)(in_lines_adj[4]); if (ou_meets(oi9,ow,coef,(size_t)(5)*sizeof(*(coef))) || ou_meets(oi9,ow,before,(size_t)(ow)*sizeof(*(before))) || ou_meets(oi9,ow,work_line,(size_t)(ow)*sizeof(*(work_line)))) oi9=memcpy(ob9,oi9,ow); purecomplexhigh(oi0,ow,oi1,ow,oi2,ow,oi3,ow,oi4,ow,oi5,ow,oi6,ow,oi7,ow,oi8,ow,oi9,ow,coef,5,before,ow,work_line,ow); return; } for (i = 0; i < linesize; i++) {
+#else
     for (i = 0; i < linesize; i++) {
+#endif
         *work_line   += *in_lines_cur[0]++ * coef[0];
         *work_line   += *in_lines_adj[0]++ * coef[0];
         *work_line   += *in_lines_cur[1]++ * coef[1];

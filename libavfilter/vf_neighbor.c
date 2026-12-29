@@ -19,6 +19,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include "libavfilter/ouro/ouro.h"
+
 #include "config_components.h"
 
 #include "libavutil/imgutils.h"
@@ -28,6 +30,12 @@
 #include "avfilter.h"
 #include "filters.h"
 #include "video.h"
+#ifdef OURO_LOOPS
+#include "ouro/ouro_erosion.h"
+#include "ouro/ouro_dilation.h"
+#include "ouro/ouro_inflate.h"
+#include "ouro/ouro_deflate.h"
+#endif
 
 typedef struct ThreadData {
     AVFrame *in, *out;
@@ -77,6 +85,13 @@ static void erosion(uint8_t *dst, const uint8_t *p1, int width,
                     int maxc)
 {
     int x, i;
+#ifdef OURO_LOOPS
+    const uint8_t *c[8];
+    const int32_t t = threshold;
+    for (i = 0; i < 8; i++) c[i] = coord & (1 << i) ? coordinates[i] : p1;
+    ouro_erosion(p1, width, c[0], width, c[1], width, c[2], width, c[3], width, c[4], width, c[5], width, c[6], width, c[7], width, &t, 1, dst, width);
+    return;
+#endif
 
     for (x = 0; x < width; x++) {
         int min = p1[x];
@@ -120,6 +135,13 @@ static void dilation(uint8_t *dst, const uint8_t *p1, int width,
                      int maxc)
 {
     int x, i;
+#ifdef OURO_LOOPS
+    const uint8_t *c[8];
+    const int32_t t = threshold;
+    for (i = 0; i < 8; i++) c[i] = coord & (1 << i) ? coordinates[i] : p1;
+    ouro_dilation(p1, width, c[0], width, c[1], width, c[2], width, c[3], width, c[4], width, c[5], width, c[6], width, c[7], width, &t, 1, dst, width);
+    return;
+#endif
 
     for (x = 0; x < width; x++) {
         int max = p1[x];
@@ -163,6 +185,11 @@ static void deflate(uint8_t *dst, const uint8_t *p1, int width,
                     int maxc)
 {
     int x, i;
+#ifdef OURO_LOOPS
+    const int32_t t = threshold;
+    ouro_deflate(p1, width, coordinates[0], width, coordinates[1], width, coordinates[2], width, coordinates[3], width, coordinates[4], width, coordinates[5], width, coordinates[6], width, coordinates[7], width, &t, 1, dst, width);
+    return;
+#endif
 
     for (x = 0; x < width; x++) {
         int sum = 0;
@@ -196,6 +223,11 @@ static void inflate(uint8_t *dst, const uint8_t *p1, int width,
                     int maxc)
 {
     int x, i;
+#ifdef OURO_LOOPS
+    const int32_t t = threshold;
+    ouro_inflate(p1, width, coordinates[0], width, coordinates[1], width, coordinates[2], width, coordinates[3], width, coordinates[4], width, coordinates[5], width, coordinates[6], width, coordinates[7], width, &t, 1, dst, width);
+    return;
+#endif
 
     for (x = 0; x < width; x++) {
         int sum = 0;

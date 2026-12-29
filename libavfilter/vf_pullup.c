@@ -1,3 +1,8 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include <arm_neon.h>
+#endif
 /*
  * Copyright (c) 2003 Rich Felker
  *
@@ -83,9 +88,39 @@ static int comb_c(const uint8_t *a, const uint8_t *b, ptrdiff_t s)
     int i, j, comb = 0;
 
     for (i = 0; i < 4; i++) {
+#ifdef OURO_LOOPS
+        j=0;typedef int16_t ouI __attribute__((unused,ext_vector_type(8)));
+typedef uint8_t ouB __attribute__((unused,ext_vector_type(8)));
+typedef int8_t ouS __attribute__((unused,ext_vector_type(8)));
+typedef uint16_t ouH __attribute__((unused,ext_vector_type(8)));
+ouB our1; __builtin_memcpy(&our1, &a[j+0],sizeof(our1));
+const ouI ou0 = __builtin_convertvector(our1,ouI);
+const ouI ou1 = (ou0 << ((ouI)1));
+ouB our2; __builtin_memcpy(&our2, &b[j+(0 - s)],sizeof(our2));
+const ouI ou2 = __builtin_convertvector(our2,ouI);
+const ouI ou3 = (ou1 - ou2);
+ouB our3; __builtin_memcpy(&our3, &b[j+0],sizeof(our3));
+const ouI ou4 = __builtin_convertvector(our3,ouI);
+const ouI ou5 = (ou3 - ou4);
+const ouI ou6 = __builtin_elementwise_abs(ou5);
+ouB our4; __builtin_memcpy(&our4, &b[j+0],sizeof(our4));
+const ouI ou7 = __builtin_convertvector(our4,ouI);
+const ouI ou8 = (ou7 << ((ouI)1));
+ouB our5; __builtin_memcpy(&our5, &a[j+0],sizeof(our5));
+const ouI ou9 = __builtin_convertvector(our5,ouI);
+const ouI ou10 = (ou8 - ou9);
+ouB our6; __builtin_memcpy(&our6, &a[j+(0 + s)],sizeof(our6));
+const ouI ou11 = __builtin_convertvector(our6,ouI);
+const ouI ou12 = (ou10 - ou11);
+const ouI ou13 = __builtin_elementwise_abs(ou12);
+const ouI ou14 = (ou6 + ou13);
+const ouH ou15 = __builtin_convertvector(ou14,ouH);
+comb+=vaddlvq_u16(ou15);
+#else
         for (j = 0; j < 8; j++)
             comb += ABS((a[j] << 1) - b[j - s] - b[j    ]) +
                     ABS((b[j] << 1) - a[j    ] - a[j + s]);
+#endif
         a += s;
         b += s;
     }

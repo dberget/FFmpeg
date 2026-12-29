@@ -1,3 +1,44 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include "ouro/pureconvolution.h"
+#include <string.h>
+#ifndef OU_MEETS
+#define OU_MEETS
+static inline int ou_meets(const void *a, size_t n, const void *b, size_t m)
+{
+    return (const char *)a < (const char *)b + m && (const char *)b < (const char *)a + n;
+}
+#endif
+#include "ouro/pureroberts.h"
+#include <string.h>
+#ifndef OU_MEETS
+#define OU_MEETS
+static inline int ou_meets(const void *a, size_t n, const void *b, size_t m)
+{
+    return (const char *)a < (const char *)b + m && (const char *)b < (const char *)a + n;
+}
+#endif
+#include "ouro/pureprewitt.h"
+#include <string.h>
+#ifndef OU_MEETS
+#define OU_MEETS
+static inline int ou_meets(const void *a, size_t n, const void *b, size_t m)
+{
+    return (const char *)a < (const char *)b + m && (const char *)b < (const char *)a + n;
+}
+#endif
+#include "ouro/purekirsch.h"
+#include <string.h>
+#ifndef OU_MEETS
+#define OU_MEETS
+static inline int ou_meets(const void *a, size_t n, const void *b, size_t m)
+{
+    return (const char *)a < (const char *)b + m && (const char *)b < (const char *)a + n;
+}
+#endif
+#include <arm_neon.h>
+#endif
 /*
  * Copyright (c) 2012-2013 Oka Motofumi (chikuzen.mo at gmail dot com)
  * Copyright (c) 2015 Paul B Mahol
@@ -218,7 +259,30 @@ static void filter_prewitt(uint8_t *dst, int width,
     const uint8_t *c6 = c[6], *c7 = c[7], *c8 = c[8];
     int x;
 
+#ifdef OURO_LOOPS
+    x=0; if (scale==1.f && delta==0.f) for (;x<=width-8;x+=8) {
+uint16x4_t out_low,out_high;
+int16x8_t d8=vreinterpretq_s16_u16(vsubl_u8(vld1_u8(c8+x),vld1_u8(c0+x)));
+int16x8_t d6=vreinterpretq_s16_u16(vsubl_u8(vld1_u8(c6+x),vld1_u8(c2+x)));
+int16x8_t d7=vreinterpretq_s16_u16(vsubl_u8(vld1_u8(c7+x),vld1_u8(c1+x)));
+int16x8_t d5=vreinterpretq_s16_u16(vsubl_u8(vld1_u8(c5+x),vld1_u8(c3+x)));
+int16x8_t u=vaddq_s16(d8,d6), v=vsubq_s16(d8,d6);
+u=vmlaq_n_s16(u,d7,1); v=vmlaq_n_s16(v,d5,1);
+{
+int16x4_t u0=vget_low_s16(u);
+int16x4_t v0=vget_low_s16(v);
+float32x4_t mag=vcvtq_f32_s32(vmlal_s16(vmull_s16(u0,u0),v0,v0));
+out_low=vqmovn_u32(vcvtq_u32_f32(vsqrtq_f32(mag))); }
+{
+int16x4_t u0=vget_high_s16(u);
+int16x4_t v0=vget_high_s16(v);
+float32x4_t mag=vcvtq_f32_s32(vmlal_s16(vmull_s16(u0,u0),v0,v0));
+out_high=vqmovn_u32(vcvtq_u32_f32(vsqrtq_f32(mag))); }
+vst1_u8(dst+x,vqmovn_u16(vcombine_u16(out_low,out_high))); }
+for (; x < width; x++) {
+#else
     for (x = 0; x < width; x++) {
+#endif
         float suma = c0[x] * -1 + c1[x] * -1 + c2[x] * -1 +
                      c6[x] *  1 + c7[x] *  1 + c8[x] *  1;
         float sumb = c0[x] * -1 + c2[x] *  1 + c3[x] * -1 +
@@ -235,7 +299,12 @@ static void filter_roberts(uint8_t *dst, int width,
 {
     int x;
 
+#ifdef OURO_LOOPS
+    if (width>0 && width<=16384 && scale==1.f && delta==0.f) { int ow=(width); uint8_t ob0[16384]; const uint8_t *oi0=(const uint8_t*)(c[0]); if (ou_meets(oi0,ow,dst,(size_t)(ow)*sizeof(*(dst)))) oi0=memcpy(ob0,oi0,ow); uint8_t ob1[16384]; const uint8_t *oi1=(const uint8_t*)(c[1]); if (ou_meets(oi1,ow,dst,(size_t)(ow)*sizeof(*(dst)))) oi1=memcpy(ob1,oi1,ow); uint8_t ob2[16384]; const uint8_t *oi2=(const uint8_t*)(c[3]); if (ou_meets(oi2,ow,dst,(size_t)(ow)*sizeof(*(dst)))) oi2=memcpy(ob2,oi2,ow); uint8_t ob3[16384]; const uint8_t *oi3=(const uint8_t*)(c[4]); if (ou_meets(oi3,ow,dst,(size_t)(ow)*sizeof(*(dst)))) oi3=memcpy(ob3,oi3,ow); pureroberts(oi0,ow,oi1,ow,oi2,ow,oi3,ow,dst,ow); return; }
+for (x = 0; x < width; x++) {
+#else
     for (x = 0; x < width; x++) {
+#endif
         float suma = c[0][x] *  1 + c[1][x] * -1;
         float sumb = c[4][x] *  1 + c[3][x] * -1;
 
@@ -253,7 +322,37 @@ static void filter_scharr(uint8_t *dst, int width,
     const uint8_t *c6 = c[6], *c7 = c[7], *c8 = c[8];
     int x;
 
+#ifdef OURO_LOOPS
+    x=0; if (scale==1.f && delta==0.f) for (;x<=width-8;x+=8) {
+uint16x4_t out_low,out_high;
+int16x8_t d8=vreinterpretq_s16_u16(vsubl_u8(vld1_u8(c8+x),vld1_u8(c0+x)));
+int16x8_t d6=vreinterpretq_s16_u16(vsubl_u8(vld1_u8(c6+x),vld1_u8(c2+x)));
+int16x8_t d7=vreinterpretq_s16_u16(vsubl_u8(vld1_u8(c7+x),vld1_u8(c1+x)));
+int16x8_t d5=vreinterpretq_s16_u16(vsubl_u8(vld1_u8(c5+x),vld1_u8(c3+x)));
+int16x8_t u=vaddq_s16(d8,d6), v=vsubq_s16(d8,d6);
+{
+int16x4_t u0=vget_low_s16(u);
+int32x4_t u1=vmlal_n_s16(vmull_n_s16(u0,47),vget_low_s16(d7),162);
+float32x4_t u2=vcvtq_n_f32_s32(u1,8);
+int16x4_t v0=vget_low_s16(v);
+int32x4_t v1=vmlal_n_s16(vmull_n_s16(v0,47),vget_low_s16(d5),162);
+float32x4_t v2=vcvtq_n_f32_s32(v1,8);
+float32x4_t mag=vfmaq_f32(vmulq_f32(v2,v2),u2,u2);
+out_low=vqmovn_u32(vcvtq_u32_f32(vsqrtq_f32(mag))); }
+{
+int16x4_t u0=vget_high_s16(u);
+int32x4_t u1=vmlal_n_s16(vmull_n_s16(u0,47),vget_high_s16(d7),162);
+float32x4_t u2=vcvtq_n_f32_s32(u1,8);
+int16x4_t v0=vget_high_s16(v);
+int32x4_t v1=vmlal_n_s16(vmull_n_s16(v0,47),vget_high_s16(d5),162);
+float32x4_t v2=vcvtq_n_f32_s32(v1,8);
+float32x4_t mag=vfmaq_f32(vmulq_f32(v2,v2),u2,u2);
+out_high=vqmovn_u32(vcvtq_u32_f32(vsqrtq_f32(mag))); }
+vst1_u8(dst+x,vqmovn_u16(vcombine_u16(out_low,out_high))); }
+for (; x < width; x++) {
+#else
     for (x = 0; x < width; x++) {
+#endif
         float suma = c0[x] * -47 + c1[x] * -162 + c2[x] *  -47 +
                      c6[x] *  47 + c7[x] *  162 + c8[x] *   47;
         float sumb = c0[x] * -47 + c2[x] *   47 + c3[x] * -162 +
@@ -275,7 +374,12 @@ static void filter_kirsch(uint8_t *dst, int width,
     const uint8_t *c6 = c[6], *c7 = c[7], *c8 = c[8];
     int x;
 
+#ifdef OURO_LOOPS
+    if (width>0 && width<=16384 && scale==1.f && delta==0.f) { int ow=(width); uint8_t ob0[16384]; const uint8_t *oi0=(const uint8_t*)(c[0]); if (ou_meets(oi0,ow,dst,(size_t)(ow)*sizeof(*(dst)))) oi0=memcpy(ob0,oi0,ow); uint8_t ob1[16384]; const uint8_t *oi1=(const uint8_t*)(c[1]); if (ou_meets(oi1,ow,dst,(size_t)(ow)*sizeof(*(dst)))) oi1=memcpy(ob1,oi1,ow); uint8_t ob2[16384]; const uint8_t *oi2=(const uint8_t*)(c[2]); if (ou_meets(oi2,ow,dst,(size_t)(ow)*sizeof(*(dst)))) oi2=memcpy(ob2,oi2,ow); uint8_t ob3[16384]; const uint8_t *oi3=(const uint8_t*)(c[3]); if (ou_meets(oi3,ow,dst,(size_t)(ow)*sizeof(*(dst)))) oi3=memcpy(ob3,oi3,ow); uint8_t ob4[16384]; const uint8_t *oi4=(const uint8_t*)(c[5]); if (ou_meets(oi4,ow,dst,(size_t)(ow)*sizeof(*(dst)))) oi4=memcpy(ob4,oi4,ow); uint8_t ob5[16384]; const uint8_t *oi5=(const uint8_t*)(c[6]); if (ou_meets(oi5,ow,dst,(size_t)(ow)*sizeof(*(dst)))) oi5=memcpy(ob5,oi5,ow); uint8_t ob6[16384]; const uint8_t *oi6=(const uint8_t*)(c[7]); if (ou_meets(oi6,ow,dst,(size_t)(ow)*sizeof(*(dst)))) oi6=memcpy(ob6,oi6,ow); uint8_t ob7[16384]; const uint8_t *oi7=(const uint8_t*)(c[8]); if (ou_meets(oi7,ow,dst,(size_t)(ow)*sizeof(*(dst)))) oi7=memcpy(ob7,oi7,ow); purekirsch(oi0,ow,oi1,ow,oi2,ow,oi3,ow,oi4,ow,oi5,ow,oi6,ow,oi7,ow,dst,ow); return; }
+for (x = 0; x < width; x++) {
+#else
     for (x = 0; x < width; x++) {
+#endif
         int sum0 = c0[x] *  5 + c1[x] *  5 + c2[x] *  5 +
                    c3[x] * -3 + c5[x] * -3 +
                    c6[x] * -3 + c7[x] * -3 + c8[x] * -3;
@@ -462,7 +566,12 @@ static void filter_3x3(uint8_t *dst, int width,
     const uint8_t *c6 = c[6], *c7 = c[7], *c8 = c[8];
     int x;
 
+#ifdef OURO_LOOPS
+    if (width>0 && width<=16384 && rdiv==1.f/9 && bias==0.f && matrix[0]==1 && matrix[1]==1 && matrix[2]==1 && matrix[3]==1 && matrix[4]==1 && matrix[5]==1 && matrix[6]==1 && matrix[7]==1 && matrix[8]==1) { int ow=(width); uint8_t ob0[16384]; const uint8_t *oi0=(const uint8_t*)(c[0]); if (ou_meets(oi0,ow,dst,(size_t)(ow)*sizeof(*(dst)))) oi0=memcpy(ob0,oi0,ow); uint8_t ob1[16384]; const uint8_t *oi1=(const uint8_t*)(c[1]); if (ou_meets(oi1,ow,dst,(size_t)(ow)*sizeof(*(dst)))) oi1=memcpy(ob1,oi1,ow); uint8_t ob2[16384]; const uint8_t *oi2=(const uint8_t*)(c[2]); if (ou_meets(oi2,ow,dst,(size_t)(ow)*sizeof(*(dst)))) oi2=memcpy(ob2,oi2,ow); uint8_t ob3[16384]; const uint8_t *oi3=(const uint8_t*)(c[3]); if (ou_meets(oi3,ow,dst,(size_t)(ow)*sizeof(*(dst)))) oi3=memcpy(ob3,oi3,ow); uint8_t ob4[16384]; const uint8_t *oi4=(const uint8_t*)(c[4]); if (ou_meets(oi4,ow,dst,(size_t)(ow)*sizeof(*(dst)))) oi4=memcpy(ob4,oi4,ow); uint8_t ob5[16384]; const uint8_t *oi5=(const uint8_t*)(c[5]); if (ou_meets(oi5,ow,dst,(size_t)(ow)*sizeof(*(dst)))) oi5=memcpy(ob5,oi5,ow); uint8_t ob6[16384]; const uint8_t *oi6=(const uint8_t*)(c[6]); if (ou_meets(oi6,ow,dst,(size_t)(ow)*sizeof(*(dst)))) oi6=memcpy(ob6,oi6,ow); uint8_t ob7[16384]; const uint8_t *oi7=(const uint8_t*)(c[7]); if (ou_meets(oi7,ow,dst,(size_t)(ow)*sizeof(*(dst)))) oi7=memcpy(ob7,oi7,ow); uint8_t ob8[16384]; const uint8_t *oi8=(const uint8_t*)(c[8]); if (ou_meets(oi8,ow,dst,(size_t)(ow)*sizeof(*(dst)))) oi8=memcpy(ob8,oi8,ow); pureconvolution(oi0,ow,oi1,ow,oi2,ow,oi3,ow,oi4,ow,oi5,ow,oi6,ow,oi7,ow,oi8,ow,dst,ow); return; }
+for (x = 0; x < width; x++) {
+#else
     for (x = 0; x < width; x++) {
+#endif
         unsigned sum = (unsigned)c0[x] * matrix[0] + (unsigned)c1[x] * matrix[1] + (unsigned)c2[x] * matrix[2] +
                        (unsigned)c3[x] * matrix[3] + (unsigned)c4[x] * matrix[4] + (unsigned)c5[x] * matrix[5] +
                        (unsigned)c6[x] * matrix[6] + (unsigned)c7[x] * matrix[7] + (unsigned)c8[x] * matrix[8];

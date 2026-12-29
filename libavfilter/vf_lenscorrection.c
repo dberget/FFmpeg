@@ -1,3 +1,16 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include "ouro/purelenscorrection.h"
+#include <string.h>
+#ifndef OU_MEETS
+#define OU_MEETS
+static inline int ou_meets(const void *a, size_t n, const void *b, size_t m)
+{
+    return (const char *)a < (const char *)b + m && (const char *)b < (const char *)a + n;
+}
+#endif
+#endif
 /*
  * Copyright (C) 2007 Richard Spindler (author of frei0r plugin from which this was derived)
  * Copyright (C) 2014 Daniel Oberhoff
@@ -72,6 +85,42 @@ typedef struct ThreadData {
     AVFrame *in, *out;
 } ThreadData;
 
+#ifdef OURO_LOOPS
+#define NEAREST(type, name)                                                    \
+static int filter##name##_slice(AVFilterContext *ctx, void *arg, int job,      \
+                                int nb_jobs, int plane)                        \
+{                                                                              \
+    LenscorrectionCtx *rect = ctx->priv;                                       \
+    ThreadData *td = arg;                                                      \
+    AVFrame *in = td->in;                                                      \
+    AVFrame *out = td->out;                                                    \
+                                                                               \
+    const int32_t *correction = rect->correction[plane];                       \
+    const int fill_color = rect->fill_color[plane];                            \
+    const int w = rect->planewidth[plane], h = rect->planeheight[plane];       \
+    const int xcenter = rect->cx * w;                                          \
+    const int ycenter = rect->cy * h;                                          \
+    const int start = (h *  job   ) / nb_jobs;                                 \
+    const int end   = (h * (job+1)) / nb_jobs;                                 \
+    const int inlinesize = in->linesize[plane] / sizeof(type);                 \
+    const int outlinesize = out->linesize[plane] / sizeof(type);               \
+    const type *indata = (const type *)in->data[plane];                        \
+    type *outrow = (type *)out->data[plane] + start * outlinesize;             \
+    for (int i = start; i < end; i++, outrow += outlinesize) {                 \
+        const int off_y = i - ycenter;                                         \
+        type *out = outrow; if(sizeof(type)==1 && w>0 && w<=16384 && rect->k1==0 && rect->k2==0) { int ow=(w); uint8_t ob0[16384]; const uint8_t *oi0=(const uint8_t*)(indata+i*inlinesize); if (ou_meets(oi0,ow,(uint8_t*)out,(size_t)(ow)*sizeof(*((uint8_t*)out)))) oi0=memcpy(ob0,oi0,ow); purelenscorrection(oi0,ow,(uint8_t*)out,ow); continue; }                                                    \
+        for (int j = 0; j < w; j++) {                                          \
+            const int off_x = j - xcenter;                                     \
+            const int64_t radius_mult = correction[j + i*w];                   \
+            const int x = xcenter + ((radius_mult * off_x + (1<<23))>>24);     \
+            const int y = ycenter + ((radius_mult * off_y + (1<<23))>>24);     \
+            const char isvalid = x >= 0 && x < w && y >= 0 && y < h;           \
+            *out++ =  isvalid ? indata[y * inlinesize + x] : fill_color;       \
+        }                                                                      \
+    }                                                                          \
+    return 0;                                                                  \
+}
+#else
 #define NEAREST(type, name)                                                    \
 static int filter##name##_slice(AVFilterContext *ctx, void *arg, int job,      \
                                 int nb_jobs, int plane)                        \
@@ -106,6 +155,7 @@ static int filter##name##_slice(AVFilterContext *ctx, void *arg, int job,      \
     }                                                                          \
     return 0;                                                                  \
 }
+#endif
 
 
 NEAREST(uint8_t, 8)

@@ -18,6 +18,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include "libavfilter/ouro/ouro.h"
+
 #ifndef AVFILTER_THRESHOLD_INIT_H
 #define AVFILTER_THRESHOLD_INIT_H
 
@@ -28,6 +30,9 @@
 #include "libavutil/attributes.h"
 #include "threshold.h"
 
+#ifdef OURO_LOOPS
+#include "ouro/ouro_threshold.h"
+#endif
 static void threshold8(const uint8_t *in, const uint8_t *threshold,
                        const uint8_t *min, const uint8_t *max,
                        uint8_t *out,
@@ -36,6 +41,10 @@ static void threshold8(const uint8_t *in, const uint8_t *threshold,
                        ptrdiff_t olinesize,
                        int w, int h)
 {
+#ifdef OURO_LOOPS
+    for (int y = 0; y < h; y++, in += ilinesize, threshold += tlinesize, min += flinesize, max += slinesize, out += olinesize) ouro_threshold(in, w, threshold, w, min, w, max, w, out, w);
+    return;
+#endif
     for (int y = 0; y < h; y++) {
         for (int x = 0; x < w; x++)
             out[x] = in[x] <= threshold[x] ? min[x] : max[x];

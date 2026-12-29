@@ -22,6 +22,8 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
+#include "libavfilter/ouro/ouro.h"
+
 /**
  * @file
  * very simple video equalizer
@@ -61,6 +63,11 @@ static void create_lut(EQParameters *param)
     param->lut_clean = 1;
 }
 
+#ifdef OURO_LOOPS
+#include "ouro/ouros_apply_lut.h"
+#include <stdlib.h>
+#include <string.h>
+#endif
 static void apply_lut(EQParameters *param, uint8_t *dst, int dst_stride,
                       const uint8_t *src, int src_stride, int w, int h)
 {
@@ -69,8 +76,28 @@ static void apply_lut(EQParameters *param, uint8_t *dst, int dst_stride,
     if (!param->lut_clean)
         create_lut(param);
 
+#ifdef OURO_LOOPS
+    uint8_t key[384] = {0};
+        unsigned changed = 0;
+        for (int q=0;q<256;q++) {
+            key[q]=param->lut[q];
+            changed |= key[q]^q;
+        }
+        for (y = 0; y < h; y++) {
+        if (w>=256 && w<=16384) {
+            if (!changed) {
+                if (dst+y*dst_stride!=src+y*src_stride) memmove(dst+y*dst_stride,src+y*src_stride,w);
+            } else {
+                uint8_t row[16512];
+                memcpy(row,src+y*src_stride,w);
+                memset(row+w,0,128);
+                ouros_apply_lut(row,w,key,256,dst+y*dst_stride,w);
+            }
+        } else for (x = 0; x < w; x++) {
+#else
     for (y = 0; y < h; y++) {
         for (x = 0; x < w; x++) {
+#endif
             dst[y * dst_stride + x] = param->lut[src[y * src_stride + x]];
         }
     }

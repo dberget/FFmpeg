@@ -1,3 +1,9 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include <arm_neon.h>
+#include <fenv.h>
+#endif
 /*
  * Copyright (c) 2019 Paul B Mahol
  *
@@ -70,6 +76,55 @@ typedef struct ThreadData {
     AVFrame *in, *out;
 } ThreadData;
 
+#ifdef OURO_LOOPS
+#define LAGFUN(name, type, round, disabled)                               \
+static int lagfun_frame##name(AVFilterContext *ctx, void *arg,            \
+                              int jobnr, int nb_jobs)                     \
+{                                                                         \
+    LagfunContext *s = ctx->priv;                                         \
+    const float decay = s->decay; const int ou_nearest=fegetround()==FE_TONEAREST;                                         \
+    ThreadData *td = arg;                                                 \
+    AVFrame *in = td->in;                                                 \
+    AVFrame *out = td->out;                                               \
+                                                                          \
+    for (int p = 0; p < s->nb_planes; p++) {                              \
+        const int slice_start = ff_slice_pos(s->planeheight[p], jobnr, nb_jobs); \
+        const int slice_end = ff_slice_pos(s->planeheight[p], jobnr + 1, nb_jobs); \
+        const int width = s->planewidth[p];                               \
+        const type *src = (const type *)in->data[p] +                     \
+                          slice_start * in->linesize[p] / sizeof(type);   \
+        float *osrc = s->old[p] + slice_start * s->planewidth[p];         \
+        type *dst = (type *)out->data[p] +                                \
+                    slice_start * out->linesize[p] / sizeof(type);        \
+                                                                          \
+        if (!((1 << p) & s->planes)) {                                    \
+            av_image_copy_plane((uint8_t *)dst, out->linesize[p],         \
+                                (const uint8_t *)src, in->linesize[p],    \
+                                s->linesize[p], slice_end - slice_start); \
+            continue;                                                     \
+        }                                                                 \
+                                                                          \
+        for (int y = slice_start; y < slice_end; y++) {                   \
+            for (int x = 0; x < width; x++) {if (sizeof(type)==1 && !(disabled) && x<=width-8 && ou_nearest) {             uint16x8_t a=vmovl_u8(vld1_u8((const uint8_t*)src+x));             float32x4_t l=vmaxq_f32(vcvtq_f32_u32(vmovl_u16(vget_low_u16(a))),vmulq_n_f32(vld1q_f32(osrc+x),decay));             float32x4_t r=vmaxq_f32(vcvtq_f32_u32(vmovl_high_u16(a)),vmulq_n_f32(vld1q_f32(osrc+x+4),decay));             vst1q_f32(osrc+x,l); vst1q_f32(osrc+x+4,r);             vst1_u8((uint8_t*)dst+x,vmovn_u16(vcombine_u16(vmovn_u32(vcvtnq_u32_f32(l)),vmovn_u32(vcvtnq_u32_f32(r)))));             x+=7; continue;         }                             \
+                const float v = fmaxf(src[x], osrc[x] * decay);           \
+                                                                          \
+                osrc[x] = v;                                              \
+                if (disabled) {                                           \
+                    dst[x] = src[x];                                      \
+                } else {                                                  \
+                    dst[x] = round(v);                                    \
+                }                                                         \
+            }                                                             \
+                                                                          \
+            src += in->linesize[p] / sizeof(type);                        \
+            osrc += width;                                                \
+            dst += out->linesize[p] / sizeof(type);                       \
+        }                                                                 \
+    }                                                                     \
+                                                                          \
+    return 0;                                                             \
+}
+#else
 #define LAGFUN(name, type, round, disabled)                               \
 static int lagfun_frame##name(AVFilterContext *ctx, void *arg,            \
                               int jobnr, int nb_jobs)                     \
@@ -117,6 +172,7 @@ static int lagfun_frame##name(AVFilterContext *ctx, void *arg,            \
                                                                           \
     return 0;                                                             \
 }
+#endif
 
 LAGFUN(8,  uint8_t,  lrintf, 0)
 LAGFUN(16, uint16_t, lrintf, 0)

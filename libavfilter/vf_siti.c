@@ -1,3 +1,8 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include <arm_neon.h>
+#endif
 /*
  * Copyright (c) 2021 Boris Baracaldo
  * Copyright (c) 2022 Thilo Borgmann
@@ -207,7 +212,24 @@ static void convolve_sobel(SiTiContext *s, const uint8_t *src, float *dst, int l
     if (s->pixel_depth == 2) {
         CONVOLVE(16);
     } else {
+#ifdef OURO_LOOPS
+        int lut[256]; for(int k=0;k<256;k++) lut[k]=s->full_range?k:convert_full_range(1,k);
+for(int y=1;y<s->height-1;y++) for(int x=1;x<s->width-1;x++) {
+int v0=lut[src[(y+0-1)*stride+x+0-1]];
+int v1=lut[src[(y+0-1)*stride+x+1-1]];
+int v2=lut[src[(y+0-1)*stride+x+2-1]];
+int v3=lut[src[(y+1-1)*stride+x+0-1]];
+int v4=lut[src[(y+1-1)*stride+x+1-1]];
+int v5=lut[src[(y+1-1)*stride+x+2-1]];
+int v6=lut[src[(y+2-1)*stride+x+0-1]];
+int v7=lut[src[(y+2-1)*stride+x+1-1]];
+int v8=lut[src[(y+2-1)*stride+x+2-1]];
+int dx=(1)*v0+(0)*v1+(-1)*v2+(2)*v3+(0)*v4+(-2)*v5+(1)*v6+(0)*v7+(-1)*v8;
+int dy=(1)*v0+(2)*v1+(1)*v2+(0)*v3+(0)*v4+(0)*v5+(-1)*v6+(-2)*v7+(-1)*v8;
+dst[(y-1)*(s->width-2)+x-1]=sqrt((double)(dx*dx+dy*dy)); }
+#else
         CONVOLVE(8);
+#endif
     }
 }
 

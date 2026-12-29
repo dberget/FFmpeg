@@ -1,3 +1,8 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include <arm_neon.h>
+#endif
 /*
  * Copyright (c) 2003 Michael Niedermayer
  * Copyright (c) 2012 Jeremy Tran
@@ -320,6 +325,46 @@ static void apply_lut(HueContext *s,
 
     while (h--) {
         for (i = 0; i < w; i++) {
+#ifdef OURO_LOOPS
+        if ((1) && i>=0 && i<=(w)-4) {
+            const int sn=s->hue_sin, cs=s->hue_cos;
+typedef int32_t ouI __attribute__((unused,ext_vector_type(4)));
+typedef uint8_t ouB __attribute__((unused,ext_vector_type(4)));
+typedef int8_t ouS __attribute__((unused,ext_vector_type(4)));
+typedef uint16_t ouH __attribute__((unused,ext_vector_type(4)));
+typedef uint32_t ouU __attribute__((unused,ext_vector_type(4)));
+typedef float ouF __attribute__((unused,ext_vector_type(4)));
+ouB our1; __builtin_memcpy(&our1, &usrc[i+0],sizeof(our1));
+const ouI ou0 = __builtin_convertvector(our1,ouI);
+const ouI ou1 = (ou0 - ((ouI)128));
+ouB our2; __builtin_memcpy(&our2, &vsrc[i+0],sizeof(our2));
+const ouI ou2 = __builtin_convertvector(our2,ouI);
+const ouI ou3 = (ou2 - ((ouI)128));
+const ouI ou4 = (((ouI)cs) * ou1);
+const ouI ou5 = (((ouI)sn) * ou3);
+const ouI ou6 = (ou4 - ou5);
+const ouI ou7 = (((ouI)1) << ((ouI)15));
+const ouI ou8 = (ou6 + ou7);
+const ouI ou9 = (((ouI)128) << ((ouI)16));
+const ouI ou10 = (ou8 + ou9);
+const ouI ou11 = (ou10 >> ((ouI)16));
+const ouI ou12 = __builtin_elementwise_min(__builtin_elementwise_max(ou11,(ouI)0),(ouI)255);
+const ouI ou13 = (((ouI)sn) * ou1);
+const ouI ou14 = (((ouI)cs) * ou3);
+const ouI ou15 = (ou13 + ou14);
+const ouI ou16 = (ou15 + ou7);
+const ouI ou17 = (ou16 + ou9);
+const ouI ou18 = (ou17 >> ((ouI)16));
+const ouI ou19 = __builtin_elementwise_min(__builtin_elementwise_max(ou18,(ouI)0),(ouI)255);
+const ouB ou20 = __builtin_convertvector(ou12,ouB);
+__builtin_memcpy(&udst[i+0],&ou20,sizeof(ou20));
+const ouB ou21 = __builtin_convertvector(ou19,ouB);
+__builtin_memcpy(&vdst[i+0],&ou21,sizeof(ou21));
+            i+=3;
+            continue;
+        }
+
+#endif
             const int u = usrc[i];
             const int v = vsrc[i];
 

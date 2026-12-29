@@ -1,3 +1,8 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include <arm_neon.h>
+#endif
 /*
  * Copyright (c) 2021 Paul B Mahol
  *
@@ -246,6 +251,90 @@ static unsigned cost_##ss(const type *const prev,              \
 COST(uint8_t, 8)
 COST(uint16_t, 16)
 
+#ifdef OURO_LOOPS
+#define INTERPOLATE(type, atype, amax, ss)                                     \
+static void interpolate_##ss(ESTDIFContext *s, uint8_t *ddst,                  \
+                             const uint8_t *const pprev_line,                  \
+                             const uint8_t *const nnext_line,                  \
+                             const uint8_t *const pprev2_line,                 \
+                             const uint8_t *const nnext2_line,                 \
+                             const uint8_t *const pprev3_line,                 \
+                             const uint8_t *const nnext3_line,                 \
+                             int x, int width, int rslope,                     \
+                             int redge, int depth,                             \
+                             int *K)                                           \
+{                                                                              \
+    type *dst = (type *)ddst;                                                  \
+    const type *const prev_line = (const type *const)pprev_line;               \
+    const type *const prev2_line = (const type *const)pprev2_line;             \
+    const type *const prev3_line = (const type *const)pprev3_line;             \
+    const type *const next_line = (const type *const)nnext_line;               \
+    const type *const next2_line = (const type *const)nnext2_line;             \
+    const type *const next3_line = (const type *const)nnext3_line;             \
+    const int interp = s->interp;                                              \
+    const int ecost = s->ecost;                                                \
+    const int dcost = s->dcost;                                                \
+    const int mcost = s->mcost;                                                \
+    atype sd[S], sD[S], di = 0;                                                \
+    const int end = width - 1;                                                 \
+    atype dmin = amax;                                                         \
+    int id = 0, iD = 0;                                                        \
+    int k = *K;                                                                \
+                                                                               \
+    for (int i = -rslope; i <= rslope && abs(k) > rslope; i++) {               \
+        atype sum = 0;                                                         \
+                                                                               \
+        if (sizeof(type)==1 && redge==2 && x>=2+abs(i) && x<=width-6-abs(i)) {             const int a=x+(i)-2,b=x-(i)-2;             uint16x8_t v=vabdl_u8(vld1_u8((const uint8_t*)prev_line+a),vld1_u8((const uint8_t*)next_line+b));             v=vabal_u8(v,vld1_u8((const uint8_t*)prev2_line+a),vld1_u8((const uint8_t*)prev_line+b));             v=vabal_u8(v,vld1_u8((const uint8_t*)next_line+a),vld1_u8((const uint8_t*)next2_line+b));             sum=vaddv_u16(vget_low_u16(v))+vgetq_lane_u16(v,4);         } else for (int j = -redge; j <= redge; j++) {                                \
+            const int xx = av_clip(x + i + j, 0, end);                         \
+            const int yy = av_clip(x - i + j, 0, end);                         \
+            sum += diff_##ss(prev_line,  next_line,  xx, yy);                  \
+            sum += diff_##ss(prev2_line, prev_line,  xx, yy);                  \
+            sum += diff_##ss(next_line,  next2_line, xx, yy);                  \
+        }                                                                      \
+                                                                               \
+        sD[i + rslope]  = ecost * sum;                                         \
+        sD[i + rslope] += mcost * cost_##ss(prev_line,  next_line,  end, x, i);\
+        sD[i + rslope] += dcost * abs(i);                                      \
+                                                                               \
+        if (dmin > sD[i + rslope]) {                                           \
+            dmin = sD[i + rslope];                                             \
+            di = 1;                                                            \
+            iD = i;                                                            \
+        }                                                                      \
+    }                                                                          \
+                                                                               \
+    for (int i = -rslope; i <= rslope; i++) {                                  \
+        atype sum = 0;                                                         \
+                                                                               \
+        if (sizeof(type)==1 && redge==2 && x>=2+abs(k+i) && x<=width-6-abs(k+i)) {             const int a=x+(k+i)-2,b=x-(k+i)-2;             uint16x8_t v=vabdl_u8(vld1_u8((const uint8_t*)prev_line+a),vld1_u8((const uint8_t*)next_line+b));             v=vabal_u8(v,vld1_u8((const uint8_t*)prev2_line+a),vld1_u8((const uint8_t*)prev_line+b));             v=vabal_u8(v,vld1_u8((const uint8_t*)next_line+a),vld1_u8((const uint8_t*)next2_line+b));             sum=vaddv_u16(vget_low_u16(v))+vgetq_lane_u16(v,4);         } else for (int j = -redge; j <= redge; j++) {                                \
+            const int xx = av_clip(x + k + i + j, 0, end);                     \
+            const int yy = av_clip(x - k - i + j, 0, end);                     \
+            sum += diff_##ss(prev_line,  next_line,  xx, yy);                  \
+            sum += diff_##ss(prev2_line, prev_line,  xx, yy);                  \
+            sum += diff_##ss(next_line,  next2_line, xx, yy);                  \
+        }                                                                      \
+                                                                               \
+        sd[i + rslope]  = ecost * sum;                                         \
+        sd[i + rslope] += mcost * cost_##ss(prev_line, next_line, end, x, k+i);\
+        sd[i + rslope] += dcost * abs(k + i);                                  \
+                                                                               \
+        if (dmin > sd[i + rslope]) {                                           \
+            dmin = sd[i + rslope];                                             \
+            di = 0;                                                            \
+            id = i;                                                            \
+        }                                                                      \
+    }                                                                          \
+                                                                               \
+    k = di ? iD : k + id;                                                      \
+                                                                               \
+    dst[x] = s->mid_##ss[interp](prev_line, next_line,                         \
+                                 prev2_line, next2_line,                       \
+                                 prev3_line, next3_line,                       \
+                                 end, x, k, depth);                            \
+                                                                               \
+    *K = k;                                                                    \
+}
+#else
 #define INTERPOLATE(type, atype, amax, ss)                                     \
 static void interpolate_##ss(ESTDIFContext *s, uint8_t *ddst,                  \
                              const uint8_t *const pprev_line,                  \
@@ -328,6 +417,7 @@ static void interpolate_##ss(ESTDIFContext *s, uint8_t *ddst,                  \
                                                                                \
     *K = k;                                                                    \
 }
+#endif
 
 INTERPOLATE(uint8_t,  unsigned, UINT_MAX, 8)
 INTERPOLATE(uint16_t, uint64_t, UINT64_MAX, 16)

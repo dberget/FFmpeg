@@ -21,6 +21,8 @@
  * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
  */
 
+#include "libavfilter/ouro/ouro.h"
+
 /**
  * @file
  * temporal field interlace filter, ported from MPlayer/libmpcodecs
@@ -34,6 +36,10 @@
 #include "filters.h"
 #include "tinterlace.h"
 #include "video.h"
+#ifdef OURO_LOOPS
+#include "ouro/ouro_interlace_lowpass.h"
+#include "ouro/ouro_interlace_complex.h"
+#endif
 
 #define OFFSET(x) offsetof(TInterlaceContext, x)
 #define FLAGS AV_OPT_FLAG_FILTERING_PARAM|AV_OPT_FLAG_VIDEO_PARAM
@@ -106,6 +112,10 @@ static const enum AVPixelFormat pix_fmts[] = {
 static void lowpass_line_c(uint8_t *dstp, ptrdiff_t width, const uint8_t *srcp,
                            ptrdiff_t mref, ptrdiff_t pref, int clip_max)
 {
+#ifdef OURO_LOOPS
+    ouro_interlace_lowpass(srcp, width, srcp + mref, width, srcp + pref, width, dstp, width);
+    return;
+#endif
     const uint8_t *srcp_above = srcp + mref;
     const uint8_t *srcp_below = srcp + pref;
     int i;
@@ -138,6 +148,10 @@ static void lowpass_line_c_16(uint8_t *dst8, ptrdiff_t width, const uint8_t *src
 static void lowpass_line_complex_c(uint8_t *dstp, ptrdiff_t width, const uint8_t *srcp,
                                    ptrdiff_t mref, ptrdiff_t pref, int clip_max)
 {
+#ifdef OURO_LOOPS
+    ouro_interlace_complex(srcp, width, srcp + mref, width, srcp + pref, width, srcp + mref * 2, width, srcp + pref * 2, width, dstp, width);
+    return;
+#endif
     const uint8_t *srcp_above = srcp + mref;
     const uint8_t *srcp_below = srcp + pref;
     const uint8_t *srcp_above2 = srcp + mref * 2;

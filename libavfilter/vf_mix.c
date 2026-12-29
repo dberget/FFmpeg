@@ -1,3 +1,8 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include <arm_neon.h>
+#endif
 /*
  * Copyright (c) 2017 Paul B Mahol
  *
@@ -157,6 +162,46 @@ typedef struct ThreadData {
     AVFrame **in, *out;
 } ThreadData;
 
+#ifdef OURO_LOOPS
+#define FAST_TMIX_SLICE(type, stype, round)                                                     \
+    for (int p = 0; p < s->nb_planes; p++) {                                                    \
+        const int slice_start = ff_slice_pos(s->height[p], jobnr, nb_jobs);                     \
+        const int slice_end = ff_slice_pos(s->height[p], jobnr + 1, nb_jobs);                   \
+        const int width = s->linesizes[p] / sizeof(type);                                       \
+        stype *sum = (stype *)(s->sum[p] + slice_start * s->linesizes[p] * 2);                  \
+        type *dst = (type *)(out->data[p] + slice_start * out->linesize[p]);                    \
+        const ptrdiff_t sum_linesize = (s->linesizes[p] * 2) / sizeof(stype);                   \
+        const ptrdiff_t dst_linesize = out->linesize[p] / sizeof(type);                         \
+        const int idx = FFMAX(0, nb_inputs - nb_unique);                                        \
+        const ptrdiff_t src_linesize[2] = { in[idx]->linesize[p],                               \
+                                            in[nb_inputs-1]->linesize[p] };                     \
+        const type *src[2];                                                                     \
+                                                                                                \
+        if (!((1 << p) & s->planes)) {                                                          \
+            av_image_copy_plane((uint8_t *)dst, out->linesize[p],                               \
+                                in[0]->data[p] + slice_start * in[0]->linesize[p],              \
+                                in[0]->linesize[p],                                             \
+                                s->linesizes[p], slice_end - slice_start);                      \
+            continue;                                                                           \
+        }                                                                                       \
+                                                                                                \
+        src[0] = (const type *)(in[idx]->data[p] + slice_start*src_linesize[0]);                \
+        src[1] = (const type *)(in[nb_inputs-1]->data[p] + slice_start * src_linesize[1]);      \
+                                                                                                \
+        for (int y = slice_start; y < slice_end; y++) {                                         \
+            for (int x = 0; x < width; x++) {if (sizeof(type)==1 && nb_inputs==3 && x<=width-8) {         uint16x8_t v=vld1q_u16((const uint16_t*)sum+x);         uint16x8_t a=vmovl_u8(vld1_u8((const uint8_t*)src[1]+x));         uint8x8_t b=vld1_u8((const uint8_t*)src[0]+x);         v=vmlaq_n_u16(v,a,idx==2?3:1);         uint16x8_t u=vaddq_u16(v,vdupq_n_u16(1));         uint16x4_t lo=vshrn_n_u32(vmull_n_u16(vget_low_u16(u),21846),16);         uint16x4_t hi=vshrn_n_u32(vmull_n_u16(vget_high_u16(u),21846),16);         vst1_u8((uint8_t*)dst+x,vmovn_u16(vcombine_u16(lo,hi)));         vst1q_u16((uint16_t*)sum+x,vsubw_u8(v,b));         x+=7; continue;     }                                                   \
+                sum[x] += src[1][x] * (1 + (nb_inputs - 1) * (idx == (nb_inputs - 1)));         \
+                dst[x] = (sum[x] + (round)) / nb_inputs;                                        \
+                sum[x] -= src[0][x];                                                            \
+            }                                                                                   \
+                                                                                                \
+            dst    += dst_linesize;                                                             \
+            sum    += sum_linesize;                                                             \
+            src[0] += src_linesize[0] / sizeof(type);                                           \
+            src[1] += src_linesize[1] / sizeof(type);                                           \
+        }                                                                                       \
+    }
+#else
 #define FAST_TMIX_SLICE(type, stype, round)                                                     \
     for (int p = 0; p < s->nb_planes; p++) {                                                    \
         const int slice_start = ff_slice_pos(s->height[p], jobnr, nb_jobs);                     \
@@ -195,6 +240,7 @@ typedef struct ThreadData {
             src[1] += src_linesize[1] / sizeof(type);                                           \
         }                                                                                       \
     }
+#endif
 
 #define MIX_SLICE(type, fun, clip)                                                              \
     for (int p = 0; p < s->nb_planes; p++) {                                                    \

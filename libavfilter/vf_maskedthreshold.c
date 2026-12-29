@@ -18,6 +18,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include "libavfilter/ouro/ouro.h"
+
 #include "libavutil/imgutils.h"
 #include "libavutil/pixdesc.h"
 #include "libavutil/opt.h"
@@ -25,6 +27,10 @@
 #include "filters.h"
 #include "video.h"
 #include "framesync.h"
+#ifdef OURO_LOOPS
+#include "ouro/ouro_threshold_abs.h"
+#include "ouro/ouro_threshold_diff.h"
+#endif
 
 typedef struct MaskedThresholdContext {
     const AVClass *class;
@@ -83,12 +89,22 @@ static const enum AVPixelFormat pix_fmts[] = {
 
 static void threshold8_diff(const uint8_t *src, const uint8_t *ref, uint8_t *dst, int threshold, int w)
 {
+#ifdef OURO_LOOPS
+    const int32_t t = threshold;
+    ouro_threshold_diff(src, w, ref, w, &t, 1, dst, w);
+    return;
+#endif
     for (int x = 0; x < w; x++)
         dst[x] = (ref[x] - src[x] <= threshold) ? FFMAX(ref[x] - threshold, 0): src[x];
 }
 
 static void threshold8_abs(const uint8_t *src, const uint8_t *ref, uint8_t *dst, int threshold, int w)
 {
+#ifdef OURO_LOOPS
+    const int32_t t = threshold;
+    ouro_threshold_abs(src, w, ref, w, &t, 1, dst, w);
+    return;
+#endif
     for (int x = 0; x < w; x++)
         dst[x] = FFABS(src[x] - ref[x]) <= threshold ? src[x] : ref[x];
 }

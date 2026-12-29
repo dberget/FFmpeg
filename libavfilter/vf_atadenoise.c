@@ -18,6 +18,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include "libavfilter/ouro/ouro.h"
+
 /**
  * @file
  * Adaptive Temporal Averaging Denoiser,
@@ -36,6 +38,9 @@
 #include "atadenoise.h"
 #include "filters.h"
 #include "video.h"
+#ifdef OURO_LOOPS
+#include "ouro/ouro_atadenoise.h"
+#endif
 
 #define SIZE FF_BUFQUEUE_SIZE
 
@@ -279,6 +284,14 @@ static void filter_row##name(const uint8_t *ssrc, uint8_t *ddst,            \
 }
 
 FILTER_ROW(uint8_t, 8)
+#ifdef OURO_LOOPS
+static void filter_row8_ouro(const uint8_t *src, uint8_t *dst, const uint8_t *f[SIZE], int w, int mid, int size, int thra, int thrb, const float *weights)
+{
+    const int32_t t[2] = { thra, thrb };
+    if (size != 9 || mid != 4 || w < 16 || thra < 0 || thrb < 0 || thrb > 254) { filter_row8(src, dst, f, w, mid, size, thra, thrb, weights); return; }
+    ouro_atadenoise(src, w, f[0], w, f[1], w, f[2], w, f[3], w, f[5], w, f[6], w, f[7], w, f[8], w, t, 2, dst, w);
+}
+#endif
 FILTER_ROW(uint16_t, 16)
 
 #define FILTER_ROW_SERIAL(type, name)                                       \
@@ -400,7 +413,11 @@ static int config_input(AVFilterLink *inlink)
 
     for (int p = 0; p < s->nb_planes; p++) {
         if (depth == 8 && s->sigma[p] == INT16_MAX)
+#ifdef OURO_LOOPS
+            s->dsp.filter_row[p] = s->algorithm == PARALLEL ? filter_row8_ouro : filter_row8_serial;
+#else
             s->dsp.filter_row[p] = s->algorithm == PARALLEL ? filter_row8 : filter_row8_serial;
+#endif
         else if (s->sigma[p] == INT16_MAX)
             s->dsp.filter_row[p] = s->algorithm == PARALLEL ? filter_row16 : filter_row16_serial;
         else if (depth == 8 && s->sigma[p] < INT16_MAX)

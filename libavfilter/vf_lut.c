@@ -1,3 +1,8 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include <arm_neon.h>
+#endif
 /*
  * Copyright (c) 2011 Stefano Sabatini
  *
@@ -409,10 +414,45 @@ static int lut_packed_8bits(AVFilterContext *ctx, void *arg, int jobnr, int nb_j
     inrow0  = in ->data[0];
     outrow0 = out->data[0];
 
+#ifdef OURO_LOOPS
+    int ouop[4] = {0}, ouok = step==3 || step==4;
+    for (int k=0;ouok && k<step;k++) {
+        unsigned diff=0, inv=0, half=0;
+        for (unsigned b=0;b<256;b++) {
+            unsigned v = (uint8_t)tab[k][b];
+            diff |= b^v; inv |= (255-b)^v; half |= (b>>1)^v;
+        }
+        ouop[k] = !diff ? 0 : !inv ? 1 : !half ? 2 : 3;
+        ouok &= ouop[k]!=3;
+    }
+#endif
     for (i = slice_start; i < slice_end; i++) {
         inrow  = inrow0 + i * in_linesize;
         outrow = outrow0 + i * out_linesize;
+#ifdef OURO_LOOPS
+        j=0; if (ouok) {if (step==3) {
+            for (;j<=w-16;j+=16) {
+                uint8x16x3_t v = vld3q_u8(inrow);
+                for (int c=0;c<3;c++)
+                    v.val[c] = ouop[c]==1 ? vmvnq_u8(v.val[c]) :
+                               ouop[c]==2 ? vshrq_n_u8(v.val[c],1) : v.val[c];
+                vst3q_u8(outrow,v);
+                inrow += 16*3; outrow += 16*3;
+            }
+        } if (step==4) {
+            for (;j<=w-16;j+=16) {
+                uint8x16x4_t v = vld4q_u8(inrow);
+                for (int c=0;c<4;c++)
+                    v.val[c] = ouop[c]==1 ? vmvnq_u8(v.val[c]) :
+                               ouop[c]==2 ? vshrq_n_u8(v.val[c],1) : v.val[c];
+                vst4q_u8(outrow,v);
+                inrow += 16*4; outrow += 16*4;
+            }
+        }}
+for (; j < w; j++) {
+#else
         for (j = 0; j < w; j++) {
+#endif
             switch (step) {
             case 4:  outrow[3] = tab[3][inrow[3]]; av_fallthrough;
             case 3:  outrow[2] = tab[2][inrow[2]]; av_fallthrough;
@@ -477,6 +517,11 @@ static int lut_planar_16bits(AVFilterContext *ctx, void *arg, int jobnr, int nb_
 }
 
 /* planar 8bit depth */
+#ifdef OURO_LOOPS
+#include "ouro/ouros_lut_planar_8bits.h"
+#include <stdlib.h>
+#include <string.h>
+#endif
 static int lut_planar_8bits(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
 {
     LOAD_PLANAR_COMMON
@@ -492,8 +537,29 @@ static int lut_planar_8bits(AVFilterContext *ctx, void *arg, int jobnr, int nb_j
         inrow  = in ->data[plane] + slice_start * in_linesize;
         outrow = out->data[plane] + slice_start * out_linesize;
 
+#ifdef OURO_LOOPS
+        uint8_t key[384] = {0};
+        unsigned changed = 0;
+        for (int q=0;q<256;q++) {
+            key[q]=tab[q];
+            changed |= key[q]^q;
+        }
+#endif
         for (i = slice_start; i < slice_end; i++) {
+#ifdef OURO_LOOPS
+            if (w>=256 && w<=16384) {
+            if (!changed) {
+                if (outrow!=inrow) memmove(outrow,inrow,w);
+            } else {
+                uint8_t row[16512];
+                memcpy(row,inrow,w);
+                memset(row+w,0,128);
+                ouros_lut_planar_8bits(row,w,key,256,outrow,w);
+            }
+        } else for (j = 0; j < w; j++)
+#else
             for (j = 0; j < w; j++)
+#endif
                 outrow[j] = tab[inrow[j]];
             inrow  += in_linesize;
             outrow += out_linesize;

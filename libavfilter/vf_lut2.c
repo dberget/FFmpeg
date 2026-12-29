@@ -1,3 +1,8 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include <arm_neon.h>
+#endif
 /*
  * Copyright (c) 2016 Paul B Mahol
  *
@@ -61,6 +66,9 @@ typedef struct LUT2Context {
 
     AVExpr *comp_expr[4];
     double var_values[VAR_VARS_NB];
+#ifdef OURO_LOOPS
+    int ouaxis[4];
+#endif
     uint16_t *lut[4];  ///< lookup table for each component
     int width[4], height[4];
     int widthx[4], heightx[4];
@@ -245,6 +253,45 @@ static int config_inputy(AVFilterLink *inlink)
     return 0;
 }
 
+#ifdef OURO_LOOPS
+#define DEFINE_LUT2(zname, xname, yname, ztype, xtype, ytype, zdiv, xdiv, ydiv)  \
+static int lut2_##zname##_##xname##_##yname(AVFilterContext *ctx,                \
+                                             void *arg,                          \
+                                             int jobnr, int nb_jobs)             \
+{                                                                                \
+    LUT2Context *s = ctx->priv;                                                  \
+    ThreadData *td = arg;                                                        \
+    AVFrame *out = td->out;                                                      \
+    AVFrame *srcx = td->srcx;                                                    \
+    AVFrame *srcy = td->srcy;                                                    \
+    const int odepth = s->odepth;                                                \
+    int p, y, x;                                                                 \
+                                                                                 \
+    for (p = 0; p < s->nb_planes; p++) {                                         \
+        const int slice_start = ff_slice_pos(s->heightx[p], jobnr, nb_jobs);     \
+        const int slice_end = ff_slice_pos(s->heightx[p], jobnr + 1, nb_jobs);   \
+        const uint16_t *lut = s->lut[p];                                         \
+        const xtype *srcxx;                                                      \
+        const ytype *srcyy;                                                      \
+        ztype *dst;                                                              \
+                                                                                 \
+        dst   = (ztype *)(out->data[p] + slice_start * out->linesize[p]);        \
+        srcxx = (const xtype *)(srcx->data[p] + slice_start * srcx->linesize[p]);\
+        srcyy = (const ytype *)(srcy->data[p] + slice_start * srcy->linesize[p]);\
+                                                                                 \
+        for (y = slice_start; y < slice_end; y++) {                              \
+            if (s->ouaxis[p]) memcpy(dst,s->ouaxis[p]==1 ? (const void*)srcxx : (const void*)srcyy,s->widthx[p]); else for (x = 0; x < s->widthx[p]; x++) {                                 \
+                dst[x] = av_clip_uintp2_c(lut[(srcyy[x] << s->depthx) | srcxx[x]], odepth); \
+            }                                                                    \
+                                                                                 \
+            dst   += out->linesize[p] / zdiv;                                    \
+            srcxx += srcx->linesize[p] / xdiv;                                   \
+            srcyy += srcy->linesize[p] / ydiv;                                   \
+        }                                                                        \
+    }                                                                            \
+    return 0;                                                                    \
+}
+#else
 #define DEFINE_LUT2(zname, xname, yname, ztype, xtype, ytype, zdiv, xdiv, ydiv)  \
 static int lut2_##zname##_##xname##_##yname(AVFilterContext *ctx,                \
                                              void *arg,                          \
@@ -282,6 +329,7 @@ static int lut2_##zname##_##xname##_##yname(AVFilterContext *ctx,               
     }                                                                            \
     return 0;                                                                    \
 }
+#endif
 
 DEFINE_LUT2(8,   8,  8,  uint8_t,  uint8_t,  uint8_t, 1, 1, 1)
 DEFINE_LUT2(8,   8, 16,  uint8_t,  uint8_t, uint16_t, 1, 1, 2)
@@ -380,7 +428,11 @@ static int config_output(AVFilterLink *outlink)
             return AVERROR(EINVAL);
         }
 
+#ifdef OURO_LOOPS
+        s->ouaxis[p]=(s->depthx==8 && s->depthy==8 && s->odepth==8) ? 3 : 0;
+#else
         /* compute the lut */
+#endif
         for (y = 0; y < (1 << s->depthy); y++) {
             s->var_values[VAR_Y] = y;
             for (x = 0; x < (1 << s->depthx); x++) {
@@ -394,6 +446,13 @@ static int config_output(AVFilterLink *outlink)
                 }
 
                 s->lut[p][(y << s->depthx) + x] = res;
+#ifdef OURO_LOOPS
+                if (s->ouaxis[p]) {
+                    int v=av_clip_uint8(s->lut[p][(y<<8)+x]);
+                    if (v!=x) s->ouaxis[p]&=~1;
+                    if (v!=y) s->ouaxis[p]&=~2;
+                }
+#endif
             }
         }
     }

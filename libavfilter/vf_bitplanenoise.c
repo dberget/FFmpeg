@@ -1,3 +1,16 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include "ouro/purebitplanenoise.h"
+#include <string.h>
+#ifndef OU_MEETS
+#define OU_MEETS
+static inline int ou_meets(const void *a, size_t n, const void *b, size_t m)
+{
+    return (const char *)a < (const char *)b + m && (const char *)b < (const char *)a + n;
+}
+#endif
+#endif
 /*
  * Copyright (c) 2016 Paul B Mahol
  *
@@ -122,7 +135,15 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
                 CHECK_BIT(0, 1, 1 + linesize, linesize)
 
                 for (x = 1; x < s->planewidth[plane] - 1; x++) {
+#ifdef OURO_LOOPS
+                    if (!dst && x==1 && factor==255 && mask<=255 && s->planewidth[plane]<=16386 &&
+                    (int64_t)s->planewidth[plane]*s->planeheight[plane]<=16777216) {
+                int64_t ot; int ow=(s->planewidth[plane]-2); uint8_t ob0[16384]; const uint8_t *oi0=(const uint8_t*)(val+1); if (ou_meets(oi0,ow,&ot,(size_t)(1)*sizeof(*(&ot)))) oi0=memcpy(ob0,oi0,ow); uint8_t ob1[16384]; const uint8_t *oi1=(const uint8_t*)(val); if (ou_meets(oi1,ow,&ot,(size_t)(1)*sizeof(*(&ot)))) oi1=memcpy(ob1,oi1,ow); uint8_t ob2[16384]; const uint8_t *oi2=(const uint8_t*)(val+2); if (ou_meets(oi2,ow,&ot,(size_t)(1)*sizeof(*(&ot)))) oi2=memcpy(ob2,oi2,ow); uint8_t ob3[16384]; const uint8_t *oi3=(const uint8_t*)(val+1+linesize); if (ou_meets(oi3,ow,&ot,(size_t)(1)*sizeof(*(&ot)))) oi3=memcpy(ob3,oi3,ow); int32_t oc[]={mask}; purebitplanenoise(oi0,ow,oi1,ow,oi2,ow,oi3,ow,oc,1,&ot,1); stats[plane]+=ot; x+=ow-1; continue;
+            }
+            CHECK_BIT(x, -1, 1, linesize)
+#else
                     CHECK_BIT(x, -1, 1, linesize)
+#endif
                 }
 
                 CHECK_BIT(x, -1, -1 + linesize, linesize)
@@ -135,7 +156,15 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
             CHECK_BIT(0, 1, 1 - linesize, -linesize)
 
             for (x = 1; x < s->planewidth[plane] - 1; x++) {
+#ifdef OURO_LOOPS
+                if (!dst && x==1 && factor==255 && mask<=255 && s->planewidth[plane]<=16386 &&
+                    (int64_t)s->planewidth[plane]*s->planeheight[plane]<=16777216) {
+                int64_t ot; int ow=(s->planewidth[plane]-2); uint8_t ob0[16384]; const uint8_t *oi0=(const uint8_t*)(val+1); if (ou_meets(oi0,ow,&ot,(size_t)(1)*sizeof(*(&ot)))) oi0=memcpy(ob0,oi0,ow); uint8_t ob1[16384]; const uint8_t *oi1=(const uint8_t*)(val); if (ou_meets(oi1,ow,&ot,(size_t)(1)*sizeof(*(&ot)))) oi1=memcpy(ob1,oi1,ow); uint8_t ob2[16384]; const uint8_t *oi2=(const uint8_t*)(val+2); if (ou_meets(oi2,ow,&ot,(size_t)(1)*sizeof(*(&ot)))) oi2=memcpy(ob2,oi2,ow); uint8_t ob3[16384]; const uint8_t *oi3=(const uint8_t*)(val+1+-linesize); if (ou_meets(oi3,ow,&ot,(size_t)(1)*sizeof(*(&ot)))) oi3=memcpy(ob3,oi3,ow); int32_t oc[]={mask}; purebitplanenoise(oi0,ow,oi1,ow,oi2,ow,oi3,ow,oc,1,&ot,1); stats[plane]+=ot; x+=ow-1; continue;
+            }
+            CHECK_BIT(x, -1, 1, -linesize)
+#else
                 CHECK_BIT(x, -1, 1, -linesize)
+#endif
             }
 
             CHECK_BIT(x, -1, -1 - linesize, -linesize)

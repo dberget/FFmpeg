@@ -18,6 +18,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include "libavfilter/ouro/ouro.h"
+
 #include "config_components.h"
 
 #include "libavutil/avstring.h"
@@ -188,7 +190,24 @@ static int median_frames ## name(AVFilterContext *ctx, void *arg, int jobnr, int
     return 0;                                                                                   \
 }
 
+#ifdef OURO_LOOPS
+#include "ouro/ourank3.h"
+#include "ouro/ourank5.h"
+#include "ouro/ourank7.h"
+static int median_frames8(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs) { XMedianContext *s = ctx->priv; ThreadData *td = arg; AVFrame **in = td->in; AVFrame *out = td->out; const int nb_inputs = s->nb_inputs; uint8_t **srcf = s->data + jobnr * nb_inputs; int *linesize = s->linesize + jobnr * nb_inputs; const int radius = s->radius; const int index = s->index; uint8_t values[256]; for (int p = 0; p < s->nb_planes; p++) { const int slice_start = ff_slice_pos(s->height[p], jobnr, nb_jobs); const int slice_end = ff_slice_pos(s->height[p], jobnr + 1, nb_jobs); const int width = s->width[p]; uint8_t *dst = (uint8_t *)(out->data[p] + slice_start * out->linesize[p]); ptrdiff_t dst_linesize = out->linesize[p] / sizeof(uint8_t); if (!((1 << p) & s->planes)) { av_image_copy_plane((uint8_t *)dst, out->linesize[p], in[radius]->data[p] + slice_start * in[radius]->linesize[p], in[radius]->linesize[p], s->linesizes[p], slice_end - slice_start); continue; } for (int i = 0; i < nb_inputs; i++) linesize[i] = in[i]->linesize[p]; for (int i = 0; i < nb_inputs; i++) srcf[i] = in[i]->data[p] + slice_start * linesize[i]; for (int y = slice_start; y < slice_end; y++) { if ((nb_inputs==3 || nb_inputs==5 || nb_inputs==7) &&
+               2*index+1==nb_inputs && width>0 && width<=16384) {
+        enum { pitch=16384+128 };
+        uint8_t buf[pitch*7];
+        for (int i=0;i<nb_inputs;i++) {
+            memcpy(buf+i*pitch,srcf[i],width);
+            memset(buf+i*pitch+width,0,128);
+        }
+        switch (nb_inputs) { case 3: ourank3(buf+pitch*0,width,buf+pitch*1,width,buf+pitch*2,width,dst,width); break; case 5: ourank5(buf+pitch*0,width,buf+pitch*1,width,buf+pitch*2,width,buf+pitch*3,width,buf+pitch*4,width,dst,width); break; case 7: ourank7(buf+pitch*0,width,buf+pitch*1,width,buf+pitch*2,width,buf+pitch*3,width,buf+pitch*4,width,buf+pitch*5,width,buf+pitch*6,width,dst,width); break; }
+    } else for (int x = 0; x < width; x++) { for (int i = 0; i < nb_inputs; i++) { const uint8_t *src = (const uint8_t *)srcf[i]; values[i] = src[x]; } AV_QSORT(values, nb_inputs, uint8_t, compare8); if (nb_inputs & 1) dst[x] = values[index]; else dst[x] = (values[index] + values[index - 1]) >> 1; } dst += dst_linesize; for (int i = 0; i < nb_inputs; i++) srcf[i] += linesize[i]; } } return 0; }
+
+#else
 MEDIAN_SLICE(8, uint8_t, compare8)
+#endif
 MEDIAN_SLICE(16, uint16_t, compare16)
 
 static void update_index(XMedianContext *s)

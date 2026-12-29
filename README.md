@@ -1,5 +1,9 @@
 # FFmpeg README
 
+> **This is a fork of FFmpeg 9.0.2 with faster video filters on arm64 Macs.** Same pictures, less time: see
+> [libavfilter/ouro](libavfilter/ouro/README.md) for what was changed, checked and measured.
+> It is not made or supported by the FFmpeg project.
+
 FFmpeg is a collection of libraries and tools to process multimedia content
 such as audio, video, subtitles and related metadata.
 

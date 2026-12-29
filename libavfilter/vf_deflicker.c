@@ -18,6 +18,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include "libavfilter/ouro/ouro.h"
+
 #include "libavutil/imgutils.h"
 #include "libavutil/mem.h"
 #include "libavutil/opt.h"
@@ -166,7 +168,19 @@ static float calc_avgy8(AVFilterContext *ctx, AVFrame *in)
     memset(s->histogram, 0, (1 << s->depth) * sizeof(*s->histogram));
 
     for (y = 0; y < s->planeheight[0]; y++) {
+#ifdef OURO_LOOPS
+        if (s->depth == 8 && s->planewidth[0]>=512) {
+            unsigned banks[4][256] = {0};
+            for (x=0; x<=s->planewidth[0]-4; x+=4) {
+                for (int q=0;q<4;q++) banks[q][src[x+q]]++;
+            }
+            for (;x<s->planewidth[0];x++) banks[0][src[x]]++;
+            for (int b=0;b<256;b++)
+                s->histogram[b]+=banks[0][b]+banks[1][b]+banks[2][b]+banks[3][b];
+        } else for (x = 0; x < s->planewidth[0]; x++) {
+#else
         for (x = 0; x < s->planewidth[0]; x++) {
+#endif
             s->histogram[src[x]]++;
         }
         src += in->linesize[0];

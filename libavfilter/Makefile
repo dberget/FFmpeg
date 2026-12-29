@@ -30,6 +30,55 @@ include $(SRC_PATH)/libavfilter/vulkan/Makefile
 OBJS-$(HAVE_LIBC_MSVCRT)                     += file_open.o
 OBJS-$(HAVE_THREADS)                         += pthread.o
 
+# loops in Ouro, see ouro/README.md
+OBJS-$(ARCH_AARCH64) += ouro/ouro_atadenoise.o \
+    ouro/ouro_dedot.o \
+    ouro/ouro_deflate.o \
+    ouro/ouro_dilation.o \
+    ouro/ouro_double_threshold.o \
+    ouro/ouro_erosion.o \
+    ouro/ouro_gradfun.o \
+    ouro/ouro_inflate.o \
+    ouro/ouro_interlace_complex.o \
+    ouro/ouro_interlace_lowpass.o \
+    ouro/ouro_maskedclamp.o \
+    ouro/ouro_maskedmax.o \
+    ouro/ouro_maskedmerge.o \
+    ouro/ouro_maskedmin.o \
+    ouro/ouro_non_maximum.o \
+    ouro/ouro_normalize.o \
+    ouro/ouro_scene_sad.o \
+    ouro/ouro_threshold.o \
+    ouro/ouro_threshold_abs.o \
+    ouro/ouro_threshold_diff.o \
+    ouro/ouro_yadif.o \
+    ouro/purekirsch.o \
+    ouro/pureprewitt.o \
+    ouro/pureroberts.o \
+    ouro/puresobel.o \
+    ouro/pureconvolution.o \
+    ouro/pureamplify.o \
+    ouro/pureavgblur.o \
+    ouro/purelumakey.o \
+    ouro/purechromahold.o \
+    ouro/purekerndeint.o \
+    ouro/purebitplanenoise.o \
+    ouro/puresimplelow.o \
+    ouro/puresimplehigh.o \
+    ouro/purecomplexlow.o \
+    ouro/purecomplexhigh.o \
+    ouro/ourank3.o \
+    ouro/ourank5.o \
+    ouro/ourank7.o \
+    ouro/purelenscorrection.o \
+    ouro/pureshear.o \
+    ouro/purelimiter.o \
+    ouro/purechromashift.o \
+    ouro/purergbashift.o \
+    ouro/ouros_apply_lut.o \
+    ouro/ouros_lut_planar_8bits.o \
+    ouro/ouros_negate8.o
+
 # subsystems
 OBJS-$(CONFIG_QSVVPP)                        += qsvvpp.o
 OBJS-$(CONFIG_SCENE_SAD)                     += scene_sad.o

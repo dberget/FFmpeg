@@ -19,11 +19,16 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include "libavfilter/ouro/ouro.h"
+
 #include "libavutil/common.h"
 #include "libavutil/pixdesc.h"
 #include "avfilter.h"
 #include "filters.h"
 #include "yadif.h"
+#ifdef OURO_LOOPS
+#include "ouro/ouro_yadif.h"
+#endif
 
 typedef struct ThreadData {
     AVFrame *frame;
@@ -102,6 +107,13 @@ static void filter_line_c(void *dst1,
      * with 6 subtracted from the width.  This allows the FILTER macro to be
      * called so that it processes all the pixels normally.  A constant value of
      * true for is_not_edge lets the compiler ignore the if statement. */
+#ifdef OURO_LOOPS
+    if (!(mode & 2) && w > 0) {
+        const int n = w + 6;
+        ouro_yadif(cur + mrefs - 3, n, cur + prefs - 3, n, prev + mrefs - 3, n, prev + prefs - 3, n, next + mrefs - 3, n, next + prefs - 3, n, prev2 - 3, n, next2 - 3, n, prev2 + 2 * mrefs - 3, n, next2 + 2 * mrefs - 3, n, prev2 + 2 * prefs - 3, n, next2 + 2 * prefs - 3, n, dst - 3, n);
+        return;
+    }
+#endif
     FILTER(0, w, 1)
 }
 

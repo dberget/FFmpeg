@@ -1,3 +1,8 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include <arm_neon.h>
+#endif
 /*
  * Copyright (c) 2002 Michael Niedermayer <michaelni@gmx.at>
  * Copyright (c) 2011 Stefano Sabatini
@@ -226,7 +231,34 @@ static void vblur(uint8_t *dst, int dst_linesize, const uint8_t *src, int src_li
     if (radius == 0 && dst == src)
         return;
 
+#ifdef OURO_LOOPS
+    x=0;
+    if (pixsize==1 && power==1 && radius>0 && radius<=64 && h>2*radius) {
+        uint8_t *stripe=av_malloc_array(h,8);
+        if (stripe) {
+            int inv=(65536+radius)/(radius*2+1);
+            for (;x<=w-8;x+=8) {
+                uint16x8_t total=vmovl_u8(vld1_u8(src+x+radius*src_linesize));
+                for (int j=0;j<radius;j++)
+                    total=vaddq_u16(total,vshll_n_u8(vld1_u8(src+x+j*src_linesize),1));
+                for (int y=0;y<h;y++) {
+                    int enter=y+radius<h?y+radius:2*h-radius-y-1;
+                    int leave=y<=radius?radius-y:y-radius-1;
+                    total=vsubw_u8(total,vld1_u8(src+x+leave*src_linesize));
+                    total=vaddw_u8(total,vld1_u8(src+x+enter*src_linesize));
+                    uint16x4_t a=vrshrn_n_u32(vmull_n_u16(vget_low_u16(total),inv),16);
+                    uint16x4_t b=vrshrn_n_u32(vmull_n_u16(vget_high_u16(total),inv),16);
+                    vst1_u8(stripe+8*y,vmovn_u16(vcombine_u16(a,b)));
+                }
+                for (int y=0;y<h;y++) memcpy(dst+x+y*dst_linesize,stripe+8*y,8);
+            }
+            av_free(stripe);
+        }
+    }
+    for (; x < w; x++)
+#else
     for (x = 0; x < w; x++)
+#endif
         blur_power(dst + x*pixsize, dst_linesize, src + x*pixsize, src_linesize,
                    h, radius, power, temp, pixsize);
 }

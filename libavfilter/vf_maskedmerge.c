@@ -18,6 +18,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include "libavfilter/ouro/ouro.h"
+
 #include "libavutil/imgutils.h"
 #include "libavutil/pixdesc.h"
 #include "libavutil/opt.h"
@@ -25,6 +27,9 @@
 #include "filters.h"
 #include "video.h"
 #include "maskedmerge.h"
+#ifdef OURO_LOOPS
+#include "ouro/ouro_maskedmerge.h"
+#endif
 
 #define OFFSET(x) offsetof(MaskedMergeContext, x)
 #define FLAGS AV_OPT_FLAG_FILTERING_PARAM|AV_OPT_FLAG_VIDEO_PARAM|AV_OPT_FLAG_RUNTIME_PARAM
@@ -171,6 +176,12 @@ static void maskedmerge##n(const uint8_t *bbsrc, const uint8_t *oosrc, \
 }
 
 MASKEDMERGE(8,  uint8_t,  uint16_t,   127, 255,  / 255)
+#ifdef OURO_LOOPS
+static void maskedmerge_ouro(const uint8_t *b, const uint8_t *o, const uint8_t *m, uint8_t *dst, ptrdiff_t bl, ptrdiff_t ol, ptrdiff_t ml, ptrdiff_t dl, int w, int h, int half, int max)
+{
+    for (int y = 0; y < h; y++, b += bl, o += ol, m += ml, dst += dl) ouro_maskedmerge(b, w, o, w, m, w, dst, w);
+}
+#endif
 MASKEDMERGE(16, uint16_t, uint32_t, hhalf, mmax, / mmax)
 MASKEDMERGE(32, float,    float,      0.f, 1.f,  + 0.f)
 
@@ -195,7 +206,11 @@ static int config_input(AVFilterLink *inlink)
     s->half = s->max / 2;
 
     if (s->depth == 8)
+#ifdef OURO_LOOPS
+        s->maskedmerge = maskedmerge_ouro;
+#else
         s->maskedmerge = maskedmerge8;
+#endif
     else if (s->depth <= 16)
         s->maskedmerge = maskedmerge16;
     else

@@ -1,3 +1,8 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include <arm_neon.h>
+#endif
 /*
  * Copyright (c) 2010 Stefano Sabatini
  * Copyright (c) 2008 Vitor Sessak
@@ -86,7 +91,38 @@ static inline void transpose_block_8_c(uint8_t *src, ptrdiff_t src_linesize,
 static void transpose_8x8_8_c(uint8_t *src, ptrdiff_t src_linesize,
                               uint8_t *dst, ptrdiff_t dst_linesize)
 {
+#ifdef OURO_LOOPS
+    uint8x8_t row0=vld1_u8(src+0*src_linesize);
+uint8x8_t row1=vld1_u8(src+1*src_linesize);
+uint8x8_t row2=vld1_u8(src+2*src_linesize);
+uint8x8_t row3=vld1_u8(src+3*src_linesize);
+uint8x8_t row4=vld1_u8(src+4*src_linesize);
+uint8x8_t row5=vld1_u8(src+5*src_linesize);
+uint8x8_t row6=vld1_u8(src+6*src_linesize);
+uint8x8_t row7=vld1_u8(src+7*src_linesize);
+uint8x8x2_t t1_0=vtrn_u8(row0,row1);
+uint8x8x2_t t1_2=vtrn_u8(row2,row3);
+uint8x8x2_t t1_4=vtrn_u8(row4,row5);
+uint8x8x2_t t1_6=vtrn_u8(row6,row7);
+uint16x4x2_t t2_0=vtrn_u16(vreinterpret_u16_u8(t1_0.val[0]),vreinterpret_u16_u8(t1_2.val[0]));
+uint16x4x2_t t2_1=vtrn_u16(vreinterpret_u16_u8(t1_0.val[1]),vreinterpret_u16_u8(t1_2.val[1]));
+uint16x4x2_t t2_4=vtrn_u16(vreinterpret_u16_u8(t1_4.val[0]),vreinterpret_u16_u8(t1_6.val[0]));
+uint16x4x2_t t2_5=vtrn_u16(vreinterpret_u16_u8(t1_4.val[1]),vreinterpret_u16_u8(t1_6.val[1]));
+uint32x2x2_t t4_0=vtrn_u32(vreinterpret_u32_u16(t2_0.val[0]),vreinterpret_u32_u16(t2_4.val[0]));
+uint32x2x2_t t4_1=vtrn_u32(vreinterpret_u32_u16(t2_1.val[0]),vreinterpret_u32_u16(t2_5.val[0]));
+uint32x2x2_t t4_2=vtrn_u32(vreinterpret_u32_u16(t2_0.val[1]),vreinterpret_u32_u16(t2_4.val[1]));
+uint32x2x2_t t4_3=vtrn_u32(vreinterpret_u32_u16(t2_1.val[1]),vreinterpret_u32_u16(t2_5.val[1]));
+vst1_u8(dst+0*dst_linesize,vreinterpret_u8_u32(t4_0.val[0]));
+vst1_u8(dst+1*dst_linesize,vreinterpret_u8_u32(t4_1.val[0]));
+vst1_u8(dst+2*dst_linesize,vreinterpret_u8_u32(t4_2.val[0]));
+vst1_u8(dst+3*dst_linesize,vreinterpret_u8_u32(t4_3.val[0]));
+vst1_u8(dst+4*dst_linesize,vreinterpret_u8_u32(t4_0.val[1]));
+vst1_u8(dst+5*dst_linesize,vreinterpret_u8_u32(t4_1.val[1]));
+vst1_u8(dst+6*dst_linesize,vreinterpret_u8_u32(t4_2.val[1]));
+vst1_u8(dst+7*dst_linesize,vreinterpret_u8_u32(t4_3.val[1]));
+#else
     transpose_block_8_c(src, src_linesize, dst, dst_linesize, 8, 8);
+#endif
 }
 
 static inline void transpose_block_16_c(uint8_t *src, ptrdiff_t src_linesize,

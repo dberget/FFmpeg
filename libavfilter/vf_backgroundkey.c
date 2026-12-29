@@ -1,3 +1,8 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include <arm_neon.h>
+#endif
 /*
  * This file is part of FFmpeg.
  *
@@ -65,6 +70,52 @@ static int do_backgroundkey_slice(AVFilterContext *avctx, void *arg, int jobnr, 
         const uint8_t *bsrcv = s->background->data[2] + s->background->linesize[2] * (y >> vsub);
         uint8_t *dst = frame->data[3] + frame->linesize[3] * y;
         for (int x = 0; x < frame->width; x++) {
+#ifdef OURO_LOOPS
+        if ((hsub==1 && blend==0.f) && x>=0 && x<=(frame->width)-8) {
+            typedef int16_t ouI __attribute__((unused,ext_vector_type(8)));
+typedef uint8_t ouB __attribute__((unused,ext_vector_type(8)));
+typedef int8_t ouS __attribute__((unused,ext_vector_type(8)));
+typedef uint16_t ouH __attribute__((unused,ext_vector_type(8)));
+ouB our1; __builtin_memcpy(&our1, &srcy[x+0],sizeof(our1));
+const ouI ou0 = __builtin_convertvector(our1,ouI);
+ouB our2; __builtin_memcpy(&our2, &bsrcy[x+0],sizeof(our2));
+const ouI ou1 = __builtin_convertvector(our2,ouI);
+const ouI ou2 = (ou0 - ou1);
+const ouI ou3 = __builtin_elementwise_abs(ou2);
+uint32_t our3; __builtin_memcpy(&our3,&srcu[x>>1],4);
+const ouB ou4 = vreinterpret_u8_u32(vdup_n_u32(our3));
+const ouB ou5 = vzip1_u8(ou4,ou4);
+const ouI ou6 = __builtin_convertvector(ou5,ouI);
+uint32_t our4; __builtin_memcpy(&our4,&bsrcu[x>>1],4);
+const ouB ou7 = vreinterpret_u8_u32(vdup_n_u32(our4));
+const ouB ou8 = vzip1_u8(ou7,ou7);
+const ouI ou9 = __builtin_convertvector(ou8,ouI);
+const ouI ou10 = (ou6 - ou9);
+const ouI ou11 = __builtin_elementwise_abs(ou10);
+const ouI ou12 = (ou3 + ou11);
+uint32_t our5; __builtin_memcpy(&our5,&srcv[x>>1],4);
+const ouB ou13 = vreinterpret_u8_u32(vdup_n_u32(our5));
+const ouB ou14 = vzip1_u8(ou13,ou13);
+const ouI ou15 = __builtin_convertvector(ou14,ouI);
+uint32_t our6; __builtin_memcpy(&our6,&bsrcv[x>>1],4);
+const ouB ou16 = vreinterpret_u8_u32(vdup_n_u32(our6));
+const ouB ou17 = vzip1_u8(ou16,ou16);
+const ouI ou18 = __builtin_convertvector(ou17,ouI);
+const ouI ou19 = (ou15 - ou18);
+const ouI ou20 = __builtin_elementwise_abs(ou19);
+const ouI ou21 = (ou12 + ou20);
+const ouI ou22 = -(ou21 > ((ouI)min_diff));
+const ouI ou23 = ou22 != 0;
+const ouI ou24 = ((ou23 & ((ouI)255)) | (~ou23 & ((ouI)0)));
+const ouH ou25 = __builtin_convertvector(ou21,ouH);
+sum+=vaddlvq_u16(ou25);
+const ouB ou26 = __builtin_convertvector(ou24,ouB);
+__builtin_memcpy(&dst[x+0],&ou26,sizeof(ou26));
+            x+=7;
+            continue;
+        }
+
+#endif
             const int xx = x >> hsub;
             const int diff = FFABS(srcy[x]  - bsrcy[x])  +
                              FFABS(srcu[xx] - bsrcu[xx]) +

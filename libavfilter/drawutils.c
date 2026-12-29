@@ -1,3 +1,8 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include <arm_neon.h>
+#endif
 /*
  * Copyright 2011 Stefano Sabatini <stefano.sabatini-lala poste it>
  * Copyright 2012 Nicolas George <nicolas.george normalesup org>
@@ -341,7 +346,21 @@ static void blend_line(uint8_t *dst, unsigned src, unsigned alpha,
         *dst = (*dst * (0x1010101 - suba) + src * suba) >> 24;
         dst += dx;
     }
+#ifdef OURO_LOOPS
+    int x=0;
+    if (dx==1) {
+        for (;x<=w-8;x+=8,dst+=8) {
+            uint16x8_t v=vmovl_u8(vld1_u8(dst));
+            uint32x4_t a=vmlaq_n_u32(vdupq_n_u32(asrc),vmovl_u16(vget_low_u16(v)),tau);
+            uint32x4_t b=vmlaq_n_u32(vdupq_n_u32(asrc),vmovl_high_u16(v),tau);
+            uint16x8_t z=vcombine_u16(vshrn_n_u32(a,16),vshrn_n_u32(b,16));
+            vst1_u8(dst,vshrn_n_u16(z,8));
+        }
+    }
+    for (; x < w; x++) {
+#else
     for (int x = 0; x < w; x++) {
+#endif
         *dst = (*dst * tau + asrc) >> 24;
         dst += dx;
     }

@@ -16,6 +16,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include "libavfilter/ouro/ouro.h"
+
 #include "libavutil/attributes.h"
 #include "libavutil/common.h"
 #include "libavutil/imgutils.h"
@@ -107,11 +109,28 @@ static const enum AVPixelFormat pix_fmts[] = {
     AV_PIX_FMT_NONE
 };
 
+#ifdef OURO_LOOPS
+#include "ouro/ouros_negate8.h"
+#include <stdlib.h>
+#include <string.h>
+#endif
 static void negate8(const uint8_t *src, uint8_t *dst,
                      ptrdiff_t slinesize, ptrdiff_t dlinesize,
                      int w, int h, int max, int step,
                      int components)
 {
+#ifdef OURO_LOOPS
+    if (w>0 && w<=16384 && h>0 && max==255 && (unsigned)components<16) {
+        uint8_t row[16512], key[144] = {255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255};
+        memset(row+w,0,128);
+        for (int j=0;j<h;j++) {
+            memcpy(row,src+j*slinesize,w);
+            ouros_negate8(row,w,key,16,dst+j*dlinesize,w);
+        }
+        return;
+    }
+
+#endif
     for (int y = 0; y < h; y++) {
         for (int x = 0; x < w; x++)
             dst[x] = 255 - src[x];

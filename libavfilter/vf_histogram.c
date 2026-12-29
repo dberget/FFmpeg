@@ -18,6 +18,8 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include "libavfilter/ouro/ouro.h"
+
 #include "config_components.h"
 
 #include "libavutil/colorspace.h"
@@ -460,7 +462,19 @@ static int filter_frame(AVFilterLink *inlink, AVFrame *in)
         if (s->histogram_size <= 256) {
             for (i = 0; i < height; i++) {
                 const uint8_t *src = in->data[p] + i * in->linesize[p];
+#ifdef OURO_LOOPS
+                if (s->histogram_size == 256 && width>=512) {
+            unsigned banks[4][256] = {0};
+            for (j=0; j<=width-4; j+=4) {
+                for (int q=0;q<4;q++) banks[q][src[j+q]]++;
+            }
+            for (;j<width;j++) banks[0][src[j]]++;
+            for (int b=0;b<256;b++)
+                s->histogram[b]+=banks[0][b]+banks[1][b]+banks[2][b]+banks[3][b];
+        } else for (j = 0; j < width; j++)
+#else
                 for (j = 0; j < width; j++)
+#endif
                     s->histogram[src[j]]++;
             }
         } else {

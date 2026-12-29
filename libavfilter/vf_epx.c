@@ -1,3 +1,8 @@
+
+#include "libavfilter/ouro/ouro.h"
+#ifdef OURO_LOOPS
+#include <arm_neon.h>
+#endif
 /*
  * This file is part of FFmpeg.
  *
@@ -139,6 +144,124 @@ static int epx3_slice(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
             dst_line[2] = dst + dst_linesize*(3*y+2);
 
             for (int x = 0; x < width; x++) {
+#ifdef OURO_LOOPS
+        if ((1) && x>=1 && x<=(width)-5) {
+            typedef int32_t ouI __attribute__((unused,ext_vector_type(4)));
+typedef uint8_t ouB __attribute__((unused,ext_vector_type(4)));
+typedef int8_t ouS __attribute__((unused,ext_vector_type(4)));
+typedef uint16_t ouH __attribute__((unused,ext_vector_type(4)));
+typedef uint32_t ouU __attribute__((unused,ext_vector_type(4)));
+typedef float ouF __attribute__((unused,ext_vector_type(4)));
+_Static_assert((0 * 3)==0,"store phase");
+_Static_assert(((0 * 3) + 1)==1,"store phase");
+_Static_assert(((0 * 3) + 2)==2,"store phase");
+_Static_assert((0 * 3)==0,"store phase");
+_Static_assert(((0 * 3) + 1)==1,"store phase");
+_Static_assert(((0 * 3) + 2)==2,"store phase");
+_Static_assert((0 * 3)==0,"store phase");
+_Static_assert(((0 * 3) + 1)==1,"store phase");
+_Static_assert(((0 * 3) + 2)==2,"store phase");
+ouU our1; __builtin_memcpy(&our1, &src_line[0][x+(0 - 1)],sizeof(our1));
+const ouI ou0 = __builtin_convertvector(our1,ouI);
+ouU our2; __builtin_memcpy(&our2, &src_line[0][x+0],sizeof(our2));
+const ouI ou1 = __builtin_convertvector(our2,ouI);
+ouU our3; __builtin_memcpy(&our3, &src_line[0][x+(0 + 1)],sizeof(our3));
+const ouI ou2 = __builtin_convertvector(our3,ouI);
+ouU our4; __builtin_memcpy(&our4, &src_line[1][x+(0 - 1)],sizeof(our4));
+const ouI ou3 = __builtin_convertvector(our4,ouI);
+ouU our5; __builtin_memcpy(&our5, &src_line[1][x+0],sizeof(our5));
+const ouI ou4 = __builtin_convertvector(our5,ouI);
+ouU our6; __builtin_memcpy(&our6, &src_line[1][x+(0 + 1)],sizeof(our6));
+const ouI ou5 = __builtin_convertvector(our6,ouI);
+ouU our7; __builtin_memcpy(&our7, &src_line[2][x+(0 - 1)],sizeof(our7));
+const ouI ou6 = __builtin_convertvector(our7,ouI);
+ouU our8; __builtin_memcpy(&our8, &src_line[2][x+0],sizeof(our8));
+const ouI ou7 = __builtin_convertvector(our8,ouI);
+ouU our9; __builtin_memcpy(&our9, &src_line[2][x+(0 + 1)],sizeof(our9));
+const ouI ou8 = __builtin_convertvector(our9,ouI);
+const ouI ou9 = -(ou1 != ou7);
+const ouI ou10 = -(ou3 != ou5);
+const ouI ou11 = (ou9 != 0);
+const ouI ou12 = (ou10 != 0);
+const ouI ou13 = -(ou11 & ou12);
+const ouI ou14 = ou13 != 0;
+const ouI ou15 = -(ou3 == ou1);
+const ouI ou16 = ou15 != 0;
+const ouI ou17 = ((ou16 & ou3) | (~ou16 & ou4));
+const ouI ou18 = -(ou4 != ou2);
+const ouI ou19 = (ou15 != 0);
+const ouI ou20 = (ou18 != 0);
+const ouI ou21 = -(ou19 & ou20);
+const ouI ou22 = -(ou1 == ou5);
+const ouI ou23 = -(ou4 != ou0);
+const ouI ou24 = (ou22 != 0);
+const ouI ou25 = (ou23 != 0);
+const ouI ou26 = -(ou24 & ou25);
+const ouI ou27 = (ou21 != 0);
+const ouI ou28 = (ou26 != 0);
+const ouI ou29 = -(ou27 | ou28);
+const ouI ou30 = ou29 != 0;
+const ouI ou31 = ((ou30 & ou1) | (~ou30 & ou4));
+const ouI ou32 = ou22 != 0;
+const ouI ou33 = ((ou32 & ou5) | (~ou32 & ou4));
+const ouI ou34 = -(ou4 != ou6);
+const ouI ou35 = (ou34 != 0);
+const ouI ou36 = -(ou19 & ou35);
+const ouI ou37 = -(ou3 == ou7);
+const ouI ou38 = (ou37 != 0);
+const ouI ou39 = -(ou38 & ou25);
+const ouI ou40 = (ou36 != 0);
+const ouI ou41 = (ou39 != 0);
+const ouI ou42 = -(ou40 | ou41);
+const ouI ou43 = ou42 != 0;
+const ouI ou44 = ((ou43 & ou3) | (~ou43 & ou4));
+const ouI ou45 = -(ou4 != ou8);
+const ouI ou46 = (ou45 != 0);
+const ouI ou47 = -(ou24 & ou46);
+const ouI ou48 = -(ou7 == ou5);
+const ouI ou49 = (ou48 != 0);
+const ouI ou50 = -(ou49 & ou20);
+const ouI ou51 = (ou47 != 0);
+const ouI ou52 = (ou50 != 0);
+const ouI ou53 = -(ou51 | ou52);
+const ouI ou54 = ou53 != 0;
+const ouI ou55 = ((ou54 & ou5) | (~ou54 & ou4));
+const ouI ou56 = ou37 != 0;
+const ouI ou57 = ((ou56 & ou3) | (~ou56 & ou4));
+const ouI ou58 = -(ou38 & ou46);
+const ouI ou59 = -(ou49 & ou35);
+const ouI ou60 = (ou58 != 0);
+const ouI ou61 = (ou59 != 0);
+const ouI ou62 = -(ou60 | ou61);
+const ouI ou63 = ou62 != 0;
+const ouI ou64 = ((ou63 & ou7) | (~ou63 & ou4));
+const ouI ou65 = ou48 != 0;
+const ouI ou66 = ((ou65 & ou5) | (~ou65 & ou4));
+const ouI ou67 = ((ou14 & ou17) | (~ou14 & ou4));
+const ouI ou68 = ((ou14 & ou31) | (~ou14 & ou4));
+const ouI ou69 = ((ou14 & ou33) | (~ou14 & ou4));
+const ouI ou70 = ((ou14 & ou44) | (~ou14 & ou4));
+const ouI ou71 = ((ou14 & ou55) | (~ou14 & ou4));
+const ouI ou72 = ((ou14 & ou57) | (~ou14 & ou4));
+const ouI ou73 = ((ou14 & ou64) | (~ou14 & ou4));
+const ouI ou74 = ((ou14 & ou66) | (~ou14 & ou4));
+const ouU ou75 = __builtin_convertvector(ou67,ouU);
+const ouU ou76 = __builtin_convertvector(ou68,ouU);
+const ouU ou77 = __builtin_convertvector(ou69,ouU);
+const ouU ou78 = __builtin_convertvector(ou70,ouU);
+const ouU ou79 = __builtin_convertvector(ou4,ouU);
+const ouU ou80 = __builtin_convertvector(ou71,ouU);
+const ouU ou81 = __builtin_convertvector(ou72,ouU);
+const ouU ou82 = __builtin_convertvector(ou73,ouU);
+const ouU ou83 = __builtin_convertvector(ou74,ouU);
+vst3q_u32(&dst_line[0][x*3], ((uint32x4x3_t){{ou75,ou76,ou77}}));
+vst3q_u32(&dst_line[1][x*3], ((uint32x4x3_t){{ou78,ou79,ou80}}));
+vst3q_u32(&dst_line[2][x*3], ((uint32x4x3_t){{ou81,ou82,ou83}}));
+            x+=3;
+            continue;
+        }
+
+#endif
                 uint32_t E0, E1, E2, E3, E4, E5, E6, E7, E8;
                 uint32_t A, B, C, D, E, F, G, H, I;
 
